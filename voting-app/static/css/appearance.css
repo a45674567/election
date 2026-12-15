@@ -361,6 +361,7 @@ dialog { margin: auto; color: var(--ink); background: var(--page); }
 [data-surface=voter] .final-office li { font-size: 20px; }
 [data-surface=voter] .final-note { margin: var(--gap) 0; text-align: left; font-size: 15px; }
 
-[data-surface=projector] #welcome-fit { flex: none; }
+/* Include room for Windows font descenders in the measured panel. */
+[data-surface=projector] #welcome-fit { flex: none; padding-block: 12px; }
 .proposal { max-width: 800px; margin: 32px auto; padding: 0 20px; line-height: 1.6; }
 .proposal h2 { margin-top: 24px; }
