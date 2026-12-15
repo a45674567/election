@@ -11,3 +11,6 @@
 /voting-app/packaging/build/
 /voting-app/packaging/dist/
 /voting-app/packaging/.venv-build/
+/target/
+/voting-app/frca_native.so
+/voting-app/frca_native.pyd

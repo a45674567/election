@@ -2,6 +2,8 @@
 
 A self-contained offline voting app for office bearer elections in Free Reformed Churches of Australia. Designed to run on a single laptop in the church hall with a local WiFi router. No internet required.
 
+**Desktop downloads** · Open the latest successful [Desktop builds run](https://github.com/a45674567/election/actions/workflows/desktop.yml) and download the artifact for your operating system. See [Quick start](#quick-start).
+
 > **Not sure where to begin?** See [where_to_start.md](where_to_start.md) for a signpost that points you to the right document based on your role (council member, technical volunteer, etc.).
 
 ## For other congregations considering this app
@@ -14,7 +16,7 @@ Before running an election with this software:
 
 1. Read [`voting-app/docs/ELECTION_RULES.md`](voting-app/docs/ELECTION_RULES.md). Each article appears verbatim alongside the app's interpretation and, where the call was non-obvious, the decision provenance.
 2. Compare against your congregation's own Election Rules and council practice.
-3. Where they differ, fork this repository and adjust [`voting-app/election_rules.py`](voting-app/election_rules.py) (the rule arithmetic) and the corresponding sites in [`voting-app/app.py`](voting-app/app.py). Tests in [`voting-app/tests/test_rules_compliance.py`](voting-app/tests/test_rules_compliance.py) pin current behaviour and should be updated to match your interpretation.
+3. Where they differ, fork this repository and adjust [`src/rules.rs`](src/rules.rs) (the rule arithmetic) and the corresponding sites in [`voting-app/app.py`](voting-app/app.py). Tests in [`voting-app/tests/test_rules_compliance.py`](voting-app/tests/test_rules_compliance.py) pin current behaviour and should be updated to match your interpretation.
 
 The MIT License grants you the right to fork, modify, and run this software however suits your congregation. There is no obligation to upstream changes, though contributions are welcomed.
 
@@ -47,41 +49,46 @@ A typical election cycle:
 
 ## Quick start
 
-### Install (Windows, recommended)
+### Launch from the desktop
 
-Download `FRCA-Election-Setup-<version>.exe` from the
-[Releases page](https://github.com/jdemooijau/frca_election_app/releases) and run it. No Python
-needed. Then start **FRCA Election** from the Start menu. Router setup, the network check and
-upgrades are in [`voting-app/docs/SETUP.md`](voting-app/docs/SETUP.md).
+The [Desktop builds workflow](https://github.com/a45674567/election/actions/workflows/desktop.yml) builds the installers and app on each push to main. Sign in to GitHub, select a successful run, and unzip the artifact for your platform. The downloads include the web interface, report generators and Python runtime. No development tools are required on the election laptop.
+
+| System | Installation | Data folder |
+|---|---|---|
+| macOS on Apple silicon | Unzip the inner archive, drag **FRCA Election.app** into Applications, then open it. | `~/Library/Application Support/FRCA Election/data` |
+| Windows x64 | Run the setup EXE and choose **FRCA Election** from Start. | `%ProgramData%\FRCA Election\data` |
+| Ubuntu 22.04+ or compatible Debian desktop, amd64 | In the extracted folder run `sudo apt install ./frca-election_*.deb` and choose **FRCA Election** from the applications menu. | `$XDG_DATA_HOME/frca-election/data` or `~/.local/share/frca-election/data` |
+
+The packages are not publisher-signed or notarized. Only install a build you trust. On macOS you may need to approve first launch in **System Settings → Privacy & Security**.
+
+The native window opens the admin panel in your browser. Keep the window open for the entire election. Closing the browser alone leaves the server running. Choose **Stop server** and confirm to shut it down.
+
+1. Use a trusted, isolated election network. On first launch, log in with `admin` and change the password before connecting voters. Enter the congregation and WiFi details.
+2. Use **Check the voting network**. The app listens on all IPv4 interfaces on port 5000 and tries port 80. If 80 is unavailable and there is no forwarding, include `:5000` in **both** voting URLs, for example `http://10.0.0.2:5000`. Allow inbound access from the election LAN on the chosen port. Never run the app as root to obtain port 80.
+3. Test a phone on that network before printing code slips. See [hardware and router setup](voting-app/docs/SETUP.md). The local pages are [admin](http://127.0.0.1:5000/admin), [voter](http://127.0.0.1:5000/) and [projector](http://127.0.0.1:5000/display).
+
+For an upgrade, close all instances and back up the entire data folder first. To move from a source checkout, copy the contents of `voting-app/data` into an empty installed data folder before first launch. The window shows the database in use. `FRCA_DATA_DIR` overrides the data folder and `FRCA_DB_PATH` overrides the database file.
 
 ### Run from source
 
-**Prerequisites:** Python 3.11 or later.
+Use stable Rust with Cargo, Python 3.13 and a virtual environment. On Linux install the system build dependencies listed in [desktop.yml](.github/workflows/desktop.yml). From the repository root, with the environment activated, run
 
-```bash
-cd frcdd_election_app/voting-app
-pip install -r requirements.txt
+```sh
+python -m pip install -r voting-app/requirements-test.txt
+python voting-app/packaging/build_native.py
+python voting-app/desktop.py
 ```
 
-Start the app using the launcher for your platform:
+Rebuild the native module after editing Rust. The existing `voting-app/start.bat` and `voting-app/run.sh` shortcuts launch the same desktop app. Use `python voting-app/desktop.py --headless` to run without the window. Source runs use `voting-app/data`.
 
-```cmd
-:: Windows
-start.bat
+### Test and package
 
-:: Linux / macOS
-./run.sh
+```sh
+cargo test --locked --release
+python -m pytest -q voting-app/tests
 ```
 
-The launcher starts the production server on port 5000 and opens the admin page in your browser. Do not run `python app.py` directly — it will print a reminder and exit.
-
-The app runs on `http://localhost:5000`.
-
-- Admin panel: `http://localhost:5000/admin`
-- Voter page: `http://localhost:5000/`
-- Projector display: `http://localhost:5000/display`
-
-On first launch, the setup wizard collects your congregation name, WiFi SSID, and a new admin password. The default password is `admin`.
+Install `pyinstaller==6.22.3` in the same environment. Run `voting-app/packaging/build_unix.sh` on macOS or Ubuntu. On Windows install Inno Setup 6.3+ and Playwright with Chromium, then run `powershell -File voting-app/packaging/build.ps1`. Packages go in `voting-app/packaging/dist`. Each build runs a loopback-only election on a temporary database and checks the bundled reports.
 
 ## Election rules implementation
 
@@ -106,10 +113,16 @@ Procedural articles (1, 3, 8, 9, 12) are outside the app's scope — the chairma
 ## Project layout
 
 ```
+Cargo.toml
+src/
+├── desktop.rs              # Native application window
+├── server.rs               # HTTP listeners, request handling and shutdown
+├── ballots.rs              # Code issuance, validation, review and atomic cast
+└── rules.rs                # Thresholds, winners, runoffs and paper consensus
 voting-app/
 ├── app.py                  # Flask application
-├── launcher.py             # Entry point of the installed program (ports 80 + 5000)
-├── election_rules.py       # Rule arithmetic (fork point for other congregations)
+├── desktop.py              # Loads the Rust module and adapts Flask to its server
+├── election_rules.py       # Report and template adapters for Rust rules
 ├── templates/              # Jinja2 HTML templates
 ├── static/                 # CSS (all bundled, no CDNs)
 ├── data/                   # SQLite database (gitignored)
@@ -117,7 +130,7 @@ voting-app/
 │   ├── seed_demo.py        # Seed a demo election for dry runs
 │   └── random_vote.py      # Cast random ballots (dry-run / load test)
 ├── tests/                  # pytest test suite
-├── packaging/              # PyInstaller + Inno Setup installer build (build.ps1)
+├── packaging/              # Desktop packaging and smoke tests
 ├── router/                 # flint2-setup.sh: GL.iNet Flint 2 network setup
 ├── docs/
 │   ├── ELECTION_RULES.md   # Verbatim rules + app interpretation + provenance
@@ -136,10 +149,11 @@ CHANGELOG.md
 
 | Component | Technology |
 |-----------|-----------|
-| Backend | Python 3.11+, Flask |
+| Desktop and election engine | Rust, eframe/egui, PyO3 |
+| Web interface | Flask and Jinja2 |
 | Database | SQLite (single file) |
 | PDF generation | ReportLab |
-| Production server | waitress |
+| Production server | Rust, Axum and Tokio |
 | Frontend | HTML/CSS, mobile-first, no JavaScript required in the voter flow |
 
 Everything is self-contained. No CDNs, no internet dependencies, no external services. The voter flow works with JavaScript completely disabled — pure HTML forms on every phone from 2016 onwards.

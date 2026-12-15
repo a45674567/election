@@ -265,3 +265,64 @@ class TestProvisionalBallots:
                 "ORDER BY id DESC LIMIT 1").fetchone()
         assert row is not None
         assert "Auto-cast" in row["detail"]
+
+
+def test_repeated_candidate_is_rejected(voting_client):
+    response = voting_client.post("/submit", data={"office_1": ["1", "1"], "confirmed": "1"},
+                                  follow_redirects=True)
+    assert b"Invalid selection" in response.data
+    assert _votes_count() == _code_used() == _provisional_count() == 0
+
+
+def test_close_only_sweeps_its_own_election(voting_client):
+    voting_client.post("/submit", data={"office_1": "1"})
+    with app.app_context():
+        db = get_db()
+        db.execute("INSERT INTO elections (id,name,voting_open) VALUES (2,'Other',1)")
+        db.execute("INSERT INTO codes (election_id,code_hash) VALUES (2,'other')")
+        db.execute("INSERT INTO provisional_ballots "
+                   "(election_id,round_number,code_hash,selections,cast_deadline) "
+                   "VALUES (2,1,'other','[]','2099-01-01 00:00:00')")
+        db.commit()
+    voting_client.post("/admin/election/1/voting")
+    assert _votes_count() == _code_used() == _provisional_count() == 1
+    with app.app_context():
+        db = get_db()
+        assert db.execute("SELECT election_id FROM provisional_ballots").fetchone()[0] == 2
+        assert db.execute("SELECT used FROM codes WHERE election_id=2").fetchone()[0] == 0
+
+
+def test_write_failure_rolls_back_entire_ballot(voting_client):
+    voting_client.post("/submit", data={"office_1": "1"})
+    with app.app_context():
+        db = get_db()
+        db.execute("CREATE TRIGGER fail_count BEFORE UPDATE OF digital_ballot_count "
+                   "ON round_counts BEGIN SELECT RAISE(ABORT, 'test failure'); END")
+        db.commit()
+    voting_client.post("/submit", data={"office_1": "1", "confirmed": "1"})
+    assert _votes_count() == _code_used() == 0
+    assert _provisional_count() == 1
+
+
+def test_confirmation_racing_sweep_counts_once(voting_client):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    import frca_native
+
+    voting_client.post("/submit", data={"office_1": "1"})
+    _expire_provisionals()
+    start = Barrier(2)
+
+    def submit(auto):
+        with app.app_context(), get_db() as db:
+            start.wait(timeout=5)
+            if auto:
+                return bool(frca_native.sweep(db, None))
+            return frca_native.submit(db, 1, 1, hash_code("RVWTST"), [1])
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sum(pool.map(submit, [True, False])) == 1
+    assert _votes_count() == _code_used() == 1
+    assert _provisional_count() == 0
+    with app.app_context():
+        assert get_db().execute("SELECT digital_ballot_count FROM round_counts").fetchone()[0] == 1

@@ -3,7 +3,7 @@ FRCA Election App
 Self-contained offline voting app for office bearer elections
 in Free Reformed Churches of Australia.
 
-Run with: python app.py
+Launch the desktop app with python desktop.py
 """
 
 import base64
@@ -17,7 +17,8 @@ import sqlite3
 import secrets
 import string
 import sys
-import hashlib
+import frca_native
+from frca_native import hash_code, CODE_LENGTH, CODE_CHARS
 import time
 from datetime import datetime, timedelta, timezone
 from functools import wraps
@@ -113,10 +114,6 @@ INSTANCE_ID = secrets.token_hex(8)
 
 # Default admin password — must be changed on first login
 DEFAULT_ADMIN_PASSWORD = "admin"
-
-# Code character set: uppercase + digits, excluding O/0/I/1/L
-CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
-CODE_LENGTH = 6
 
 # Human-readable labels for voter audit-log result codes.
 # Used by the admin voter-log view (voter_log.html).
@@ -681,29 +678,13 @@ def compute_sidebar_state(election_id):
 def set_round_counts(election_id, round_number, participants, paper_ballot_count):
     """Set participants and paper_ballot_count for a specific round."""
     db = get_db()
-    # Preserve existing digital_ballot_count
-    existing = db.execute(
-        "SELECT digital_ballot_count FROM round_counts WHERE election_id = ? AND round_number = ?",
-        (election_id, round_number)
-    ).fetchone()
-    digital = existing["digital_ballot_count"] if existing else 0
+    # Preserve a concurrent ballot increment when updating attendance.
     db.execute(
-        """INSERT OR REPLACE INTO round_counts (election_id, round_number, participants, paper_ballot_count, digital_ballot_count)
-           VALUES (?, ?, ?, ?, ?)""",
-        (election_id, round_number, participants, paper_ballot_count, digital)
-    )
-    db.commit()
-
-
-def increment_digital_ballot(election_id, round_number):
-    """Increment the digital ballot counter for a round."""
-    db = get_db()
-    db.execute(
-        """INSERT INTO round_counts (election_id, round_number, participants, paper_ballot_count, digital_ballot_count)
-           VALUES (?, ?, 0, 0, 1)
-           ON CONFLICT(election_id, round_number)
-           DO UPDATE SET digital_ballot_count = digital_ballot_count + 1""",
-        (election_id, round_number)
+        """INSERT INTO round_counts (election_id, round_number, participants, paper_ballot_count)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(election_id, round_number) DO UPDATE SET
+           participants=excluded.participants, paper_ballot_count=excluded.paper_ballot_count""",
+        (election_id, round_number, participants, paper_ballot_count)
     )
     db.commit()
 
@@ -1472,11 +1453,6 @@ def admin_round_results(election_id, round_number):
     )
 
 
-def hash_code(code):
-    """Hash a voting code for fast lookup."""
-    return hashlib.sha256(code.upper().encode()).hexdigest()
-
-
 def log_voter_audit(election_id, code, result, detail=None, round_number=None):
     """Append a row to voter_audit_log. Safe to call from any voter route.
 
@@ -1505,31 +1481,8 @@ def log_voter_audit(election_id, code, result, detail=None, round_number=None):
 
 
 def generate_codes(election_id, count):
-    """Generate unique voting codes for an election. Returns list of plaintext codes."""
-    db = get_db()
-    codes = []
-    attempts = 0
-    max_attempts = count * 10
-
-    while len(codes) < count and attempts < max_attempts:
-        attempts += 1
-        code = "".join(secrets.choice(CODE_CHARS) for _ in range(CODE_LENGTH))
-        code_h = hash_code(code)
-
-        existing = db.execute(
-            "SELECT 1 FROM codes WHERE code_hash = ?", (code_h,)
-        ).fetchone()
-        if existing:
-            continue
-
-        db.execute(
-            "INSERT INTO codes (election_id, code_hash, plaintext) VALUES (?, ?, ?)",
-            (election_id, code_h, code)
-        )
-        codes.append(code)
-
-    db.commit()
-    return codes
+    with get_db() as db:
+        return frca_native.generate_codes(db, election_id, count)
 
 
 def load_codes_from_db(election_id):
@@ -2050,11 +2003,7 @@ def admin_toggle_voting(election_id):
         # Cast pending provisional ballots first — those voters pressed
         # "Cast Your Vote" while the round was open, so they count even if
         # their review countdown hadn't expired yet.
-        sweep_provisional_ballots(cast_all=True)
-        db.execute(
-            "UPDATE elections SET voting_open = 0 WHERE id = ?",
-            (election_id,)
-        )
+        sweep_provisional_ballots(closing=(election_id, election["current_round"]))
     else:
         # Opening voting must also bring the projector to phase 3.
         # Voters key off (voting_open AND display_phase >= 3); leaving phase
@@ -2841,114 +2790,46 @@ def admin_next_round(election_id):
         flash("Select at least one candidate to carry forward.", "error")
         return redirect(url_for("admin_step_decide", election_id=election_id))
 
-    # Deactivate all candidates, then reactivate only the carried-forward ones
-    carry_set = set(int(c) for c in carry_forward_ids)
-
-    offices = db.execute(
-        "SELECT * FROM offices WHERE election_id = ?", (election_id,)
-    ).fetchall()
-
-    # Participants/votes for the round being closed — needed to compute
-    # how many candidates were elected per office, so we can reduce vacancies.
-    in_person_prev, paper_prev, digital_prev = get_round_counts(election_id, current_round)
-    postal_prev = (election["postal_voter_count"] or 0) if current_round == 1 else 0
-    participants_prev = in_person_prev + postal_prev
-    valid_votes_prev = digital_prev + paper_prev + postal_prev
-
-    for office in offices:
-        candidates = db.execute(
-            "SELECT * FROM candidates WHERE office_id = ? AND active = 1",
-            (office["id"],)
-        ).fetchall()
-
-        current_vacancies = office["vacancies"] or office["max_selections"]
-
-        # Identify candidates elected in the round being closed.
-        # Reading A: valid_votes_cast for the threshold is the per-office
-        # sum of candidate ticks (digital + paper + postal). Compute
-        # candidate totals first, then derive the threshold from them.
-        elected_ids = []
-        if participants_prev > 0 and current_vacancies > 0:
-            cand_totals = []
-            for cand in candidates:
-                digital = db.execute(
-                    "SELECT COUNT(*) FROM votes WHERE candidate_id = ? AND round_number = ? AND election_id = ?",
-                    (cand["id"], current_round, election_id)
-                ).fetchone()[0]
-                paper = db.execute(
-                    "SELECT COALESCE(SUM(count), 0) FROM paper_votes WHERE candidate_id = ? AND round_number = ? AND election_id = ?",
-                    (cand["id"], current_round, election_id)
-                ).fetchone()[0]
-                postal = 0
-                if current_round == 1:
-                    postal = db.execute(
-                        "SELECT COALESCE(SUM(count), 0) FROM postal_votes WHERE candidate_id = ? AND election_id = ?",
-                        (cand["id"], election_id)
-                    ).fetchone()[0]
-                total = digital + paper + postal
-                cand_totals.append({"id": cand["id"], "total": total})
-
-            office_valid_votes = sum(c["total"] for c in cand_totals)
-            t6a, t6b = calculate_thresholds(current_vacancies, office_valid_votes, participants_prev)
-
-            cand_summary = []
-            for ct in cand_totals:
-                _, p6a, p6b = check_candidate_elected(ct["total"], t6a, t6b)
-                cand_summary.append({
-                    "id": ct["id"], "total": ct["total"],
-                    "passes_6a": p6a, "passes_6b": p6b, "elected": False,
-                })
-            resolve_elected_status(cand_summary, current_vacancies)
-            elected_ids = [c["id"] for c in cand_summary if c["elected"]]
-
-        elected_this_round = len(elected_ids)
-
-        # Persist the elected brothers so the minutes summary and the final
-        # display can see the full cross-round picture even after candidates
-        # are deactivated for the next round.
-        for cand_id in elected_ids:
-            db.execute(
-                "UPDATE candidates SET elected = 1, elected_round = ? WHERE id = ?",
-                (current_round, cand_id)
-            )
-
-        carried_forward_count = sum(1 for c in candidates if c["id"] in carry_set)
-
-        # Deactivate all
-        db.execute(
-            "UPDATE candidates SET active = 0 WHERE office_id = ?",
-            (office["id"],)
-        )
-
-        # Remaining vacancies = current vacancies minus those filled this round.
-        # max_selections is capped by the number of candidates actually on the next ballot.
-        remaining_vacancies = max(current_vacancies - elected_this_round, 0)
-        new_max_selections = min(remaining_vacancies, carried_forward_count) if carried_forward_count > 0 else 0
-
-        db.execute(
-            "UPDATE offices SET vacancies = ?, max_selections = ? WHERE id = ?",
-            (remaining_vacancies, new_max_selections, office["id"])
-        )
-
-    # Reactivate carried-forward candidates
-    for cand_id in carry_forward_ids:
-        db.execute(
-            "UPDATE candidates SET active = 1 WHERE id = ?",
-            (int(cand_id),)
-        )
-
-    # Advance the round
+    carry_set = set(map(int, carry_forward_ids))
     new_round = current_round + 1
-    db.execute(
-        "UPDATE elections SET current_round = ?, voting_open = 0, show_results = 0, display_phase = 1 WHERE id = ?",
-        (new_round, election_id)
-    )
+    with db:
+        # Claim this closed round before reading tallies. A second submission
+        # of the same form cannot advance twice from the same snapshot.
+        changed = db.execute(
+            "UPDATE elections SET current_round=?, show_results=0, display_phase=1 "
+            "WHERE id=? AND current_round=? AND voting_open=0",
+            (new_round, election_id, current_round)
+        )
+        if not changed.rowcount:
+            abort(409)
 
-    # Carry over brothers present to the new round (paper ballots reset to 0)
-    prev_participants, _, _ = get_round_counts(election_id, current_round)
-    set_round_counts(election_id, new_round, prev_participants, 0)
-
-    db.commit()
+        in_person, _, _ = get_round_counts(election_id, current_round)
+        offices = db.execute("SELECT * FROM offices WHERE election_id=?", (election_id,)).fetchall()
+        for office in offices:
+            rows = db.execute(
+                """SELECT c.id,
+                    (SELECT count(*) FROM votes WHERE candidate_id=c.id
+                     AND round_number=?1 AND election_id=?2),
+                    (SELECT coalesce(sum(count),0) FROM paper_votes WHERE candidate_id=c.id
+                     AND round_number=?1 AND election_id=?2),
+                    (SELECT coalesce(sum(count),0) FROM postal_votes WHERE candidate_id=c.id
+                     AND election_id=?2)
+                   FROM candidates c WHERE c.office_id=?3 AND c.active=1""",
+                (current_round, election_id, office["id"])
+            )
+            winners, carry, remaining, limit = frca_native.next_slate(
+                office["vacancies"] or office["max_selections"], current_round,
+                in_person, election["postal_voter_count"] or 0,
+                [(*row, row["id"] in carry_set) for row in rows]
+            )
+            db.executemany("UPDATE candidates SET elected=1, elected_round=? WHERE id=?",
+                           [(current_round, cid) for cid in winners])
+            db.execute("UPDATE candidates SET active=0 WHERE office_id=?", (office["id"],))
+            db.executemany("UPDATE candidates SET active=1 WHERE id=?", [(cid,) for cid in carry])
+            db.execute("UPDATE offices SET vacancies=?, max_selections=? WHERE id=?",
+                       (remaining, limit, office["id"]))
+        db.execute("INSERT INTO round_counts(election_id,round_number,participants) VALUES(?,?,?)",
+                   (election_id, new_round, in_person))
 
     flash(f"Round {new_round} started. Vacancies updated based on elected candidates.", "success")
     return redirect(url_for("admin_step_attendance", election_id=election_id))
@@ -3838,76 +3719,15 @@ def voter_ballot():
     return no_cache(resp)
 
 
-def _cast_digital_ballot(db, election, code_h, selected_candidates,
-                         code_for_log=None, detail=None):
-    """Atomically burn a code and record its votes.
-
-    Returns True if this call cast the ballot, False if the code was already
-    used (someone — voter tap or sweep — got there first). Any provisional
-    ballot for the code is removed either way, destroying the temporary
-    code-to-selection link the moment it is no longer needed.
-    """
-    result = db.execute(
-        "UPDATE codes SET used = 1 WHERE code_hash = ? AND used = 0",
-        (code_h,)
-    )
-    if result.rowcount == 0:
-        db.rollback()
-        db.execute("DELETE FROM provisional_ballots WHERE code_hash = ?", (code_h,))
-        db.commit()
-        return False
-
-    # Record votes — NO link to the code
-    for cand_id in selected_candidates:
-        db.execute(
-            "INSERT INTO votes (election_id, round_number, candidate_id, source) VALUES (?, ?, ?, 'digital')",
-            (election["id"], election["current_round"], cand_id)
-        )
-    increment_digital_ballot(election["id"], election["current_round"])
-    db.execute("DELETE FROM provisional_ballots WHERE code_hash = ?", (code_h,))
-    db.commit()
-    log_voter_audit(
-        election["id"], code_for_log, "vote_submitted",
-        detail or f"Recorded {len(selected_candidates)} candidate selection(s)",
-        round_number=election["current_round"]
-    )
-    return True
-
-
-def sweep_provisional_ballots(cast_all=False):
-    """Cast provisional ballots whose review deadline has passed.
-
-    The review screen's countdown runs on the voter's phone, which freezes
-    when the phone locks. This server-side backstop — piggybacked on the
-    display poll and the round-close action — casts the ballot anyway, so a
-    sleeping phone can never leave the meeting stuck at "1 still to vote".
-    With cast_all=True (closing the round) every pending ballot is cast
-    regardless of deadline: those voters pressed Cast Your Vote while the
-    round was open.
-    """
-    db = get_db()
-    where = "" if cast_all else " WHERE cast_deadline <= datetime('now', 'localtime')"
-    rows = db.execute("SELECT * FROM provisional_ballots" + where).fetchall()
-    for row in rows:
-        election = db.execute(
-            "SELECT * FROM elections WHERE id = ?", (row["election_id"],)
-        ).fetchone()
-        # A ballot may only be cast into its own open round; anything else
-        # is stale and dropped.
-        if (not election or not election["voting_open"]
-                or election["current_round"] != row["round_number"]):
-            db.execute("DELETE FROM provisional_ballots WHERE id = ?", (row["id"],))
-            db.commit()
-            continue
-        try:
-            selections = json.loads(row["selections"])
-            _cast_digital_ballot(
-                db, election, row["code_hash"], selections,
-                detail=(f"Auto-cast {len(selections)} selection(s) — "
-                        "review deadline passed"),
-            )
-        except Exception:
-            db.rollback()  # leave the row; the next sweep retries
+def sweep_provisional_ballots(closing=None):
+    """Commit expired reviews, or all pending reviews in the closing round."""
+    with get_db() as db:
+        recorded = frca_native.sweep(db, closing)
+    for election_id, round_number, count in recorded:
+        reason = "round closed" if closing else "review deadline passed"
+        log_voter_audit(election_id, None, "vote_submitted",
+                        f"Auto-cast {count} selection(s) — {reason}",
+                        round_number=round_number)
 
 
 @app.route("/submit", methods=["POST"])
@@ -3930,45 +3750,23 @@ def voter_submit():
         flash("Voting is no longer open.", "error")
         return redirect(url_for("voter_enter_code"))
 
-    # Server-side validation: max selections per office
+    if session.get("voted_round") != election["current_round"]:
+        flash("Please enter a code for the current round.", "error")
+        return redirect(url_for("voter_enter_code"))
+
     offices = db.execute(
         "SELECT * FROM offices WHERE election_id = ? ORDER BY sort_order",
         (election_id,)
     ).fetchall()
-
-    selected_candidates = []
-    # `confirmed` comes from the review screen (or the legacy
-    # `confirm_partial` field) and means "this ballot is final — cast it".
     confirmed = request.form.get("confirmed") or request.form.get("confirm_partial")
-    under_selected = []
-
-    for office in offices:
-        field_name = f"office_{office['id']}"
-        selections = request.form.getlist(field_name)
-        if len(selections) > office["max_selections"]:
-            flash(f"Too many selections for {office['name']}. Maximum is {office['max_selections']}.", "error")
-            return redirect(url_for("voter_ballot"))
-
-        # Only warn about under-selection if there are more candidates than selected
-        active_count = db.execute(
-            "SELECT COUNT(*) FROM candidates WHERE office_id = ? AND active = 1",
-            (office["id"],)
-        ).fetchone()[0]
-        if active_count > 0 and len(selections) < office["max_selections"] and len(selections) < active_count:
-            under_selected.append(
-                f"{office['name']}: you selected {len(selections)} of {office['max_selections']}"
-            )
-
-        # Validate that selected candidates exist, are active, and belong to this office
-        for cand_id_str in selections:
-            cand = db.execute(
-                "SELECT * FROM candidates WHERE id = ? AND office_id = ? AND active = 1",
-                (int(cand_id_str), office["id"])
-            ).fetchone()
-            if not cand:
-                flash("Invalid selection.", "error")
-                return redirect(url_for("voter_ballot"))
-            selected_candidates.append(int(cand_id_str))
+    try:
+        choices = {o["id"]: list(map(int, request.form.getlist(f"office_{o['id']}")))
+                   for o in offices}
+        selected_candidates, under_selected = frca_native.validate(db, election_id, choices)
+    except (ValueError, OverflowError) as error:
+        message = str(error)
+        flash(message if message.startswith("Too many selections") else "Invalid selection.", "error")
+        return redirect(url_for("voter_ballot"))
 
     # "Change My Selection" from the review screen: cancel the provisional
     # ballot and go back to the ballot with the choices still ticked.
@@ -4020,20 +3818,16 @@ def voter_submit():
         # server-side sweep casts it shortly after the on-screen countdown
         # would have — the count can never stall waiting for this voter.
         confirm_seconds = get_vote_confirm_seconds()
-        db.execute(
-            "INSERT INTO provisional_ballots "
-            "(election_id, round_number, code_hash, selections, cast_deadline) "
-            "VALUES (?, ?, ?, ?, datetime('now', 'localtime', ?)) "
-            "ON CONFLICT(code_hash) DO UPDATE SET "
-            "election_id = excluded.election_id, "
-            "round_number = excluded.round_number, "
-            "selections = excluded.selections, "
-            "cast_deadline = excluded.cast_deadline",
-            (election_id, election["current_round"], code_h,
-             json.dumps(selected_candidates),
-             f"+{confirm_seconds + 2} seconds")
-        )
-        db.commit()
+        try:
+            with db:
+                saved = frca_native.submit(db, election_id, election["current_round"],
+                                           code_h, selected_candidates, confirm_seconds)
+        except ValueError as error:
+            flash(str(error), "error")
+            return redirect(url_for("voter_enter_code"))
+        if not saved:
+            flash("This code is no longer valid.", "error")
+            return redirect(url_for("voter_enter_code"))
         session["provisional_pending"] = True
 
         resp = make_response(render_template(
@@ -4050,10 +3844,13 @@ def voter_submit():
 
     # Atomic transaction: burn code + record votes
     try:
-        cast_ok = _cast_digital_ballot(
-            db, election, code_h, selected_candidates,
-            code_for_log=code_for_log,
-        )
+        with db:
+            cast_ok = frca_native.submit(db, election_id, election["current_round"],
+                                         code_h, selected_candidates)
+        if cast_ok:
+            log_voter_audit(election_id, code_for_log, "vote_submitted",
+                            f"Recorded {len(selected_candidates)} candidate selection(s)",
+                            round_number=election["current_round"])
     except Exception as ex:
         db.rollback()
         flash("An error occurred. Please try again.", "error")
@@ -4144,14 +3941,13 @@ def _short_id_from_code(code):
 
 
 def _compute_consensus_for_candidate(active_counts):
-    """Return a dict describing per-candidate consensus state."""
-    if not active_counts:
-        return {"status": "no_data"}
-    if len(active_counts) < 3:
-        return {"status": "insufficient", "values": active_counts}
-    if all(c == active_counts[0] for c in active_counts):
-        return {"status": "ok", "value": active_counts[0]}
-    return {"status": "mismatch", "values": active_counts}
+    status, mode = frca_native.consensus(active_counts)
+    result = {"status": status}
+    if status == "ok":
+        result["value"] = mode
+    elif active_counts:
+        result["values"] = active_counts
+    return result, mode
 
 
 def _helper_is_active(db, helper_id):
@@ -4161,23 +3957,6 @@ def _helper_is_active(db, helper_id):
         (helper_id,)
     ).fetchone()
     return row is not None
-
-
-def _flag_out_of_sync(per_helper_counts, candidate_modes):
-    """Return short_ids whose counts differ from the per-candidate mode on
-    >30% of candidates with a defined mode.
-    """
-    flagged = set()
-    candidates_with_mode = [c for c, m in candidate_modes.items() if m is not None]
-    if not candidates_with_mode:
-        return flagged
-    for sid, counts in per_helper_counts.items():
-        diffs = sum(
-            1 for c in candidates_with_mode if counts.get(c, 0) != candidate_modes[c]
-        )
-        if diffs / len(candidates_with_mode) > 0.30:
-            flagged.add(sid)
-    return flagged
 
 
 def _get_or_create_count_session(db, election_id, round_no):
@@ -4553,7 +4332,6 @@ def admin_count_state(election_id, round_no):
     ).fetchall()
     candidate_states = []
     candidate_modes = {}
-    from collections import Counter
     for office in offices:
         cands = db.execute(
             "SELECT * FROM candidates WHERE office_id = ? ORDER BY surname_sort_key(name)",
@@ -4565,17 +4343,11 @@ def admin_count_state(election_id, round_no):
                 for hid in active_helper_ids
                 if c["id"] in counts_by_hc.get(hid, {})
             ]
-            consensus = _compute_consensus_for_candidate(active_counts)
+            consensus, mode_val = _compute_consensus_for_candidate(active_counts)
             per_helper = {
                 h["short_id"]: counts_by_hc.get(h["id"], {}).get(c["id"])
                 for h in helpers
             }
-            mode_val = None
-            if active_counts:
-                cnt = Counter(active_counts)
-                top, freq = cnt.most_common(1)[0]
-                if freq * 2 > len(active_counts):
-                    mode_val = top
             candidate_modes[c["id"]] = mode_val
             candidate_states.append({
                 "id": c["id"],
@@ -4591,7 +4363,7 @@ def admin_count_state(election_id, round_no):
         for h in helpers
         if _helper_is_active(db, h["id"]) and h["disregarded_at"] is None
     }
-    flagged = _flag_out_of_sync(per_helper_counts, candidate_modes)
+    flagged = frca_native.out_of_sync(per_helper_counts, candidate_modes)
     for h in helper_rows:
         h["out_of_sync"] = h["short_id"] in flagged
 
@@ -4715,7 +4487,7 @@ def admin_count_persist(election_id, round_no):
         cid = c["id"]
         active_counts = [counts_by_hc.get(hid, {}).get(cid, 0) for hid in active_helper_ids
                          if cid in counts_by_hc.get(hid, {})]
-        consensus = _compute_consensus_for_candidate(active_counts)
+        consensus, _ = _compute_consensus_for_candidate(active_counts)
         admin_value = totals.get(str(cid))
         if consensus["status"] == "ok" and (admin_value is None or int(admin_value) == consensus["value"]):
             final_count = consensus["value"]

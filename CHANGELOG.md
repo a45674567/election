@@ -7,7 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-15
+
+### Added
+
+- Native Rust server window and desktop packages for macOS, Windows and Linux.
+- Rust HTTP transport and election engine. The installed app bundles the Flask pages, SQLite support and report generators.
+- Platform builds test an election and PDF and DOCX exports before packaging.
+
 ### Fixed
+
+- Closing a round now commits its outstanding reviews and closes voting atomically. Duplicate selections are rejected and one election cannot close another election’s pending ballots.
 
 - Member lists sorted by first name instead of surname on the Members page,
   the Members wizard step and the SMS recipient list. All member lists now

@@ -28,6 +28,8 @@ def _run(tmp_path, *args):
     for service in ("network", "dnsmasq"):
         (initd / service).write_text('#!/bin/sh\necho "%s $*" >> "%s"\n' % (service, log.as_posix()),
                                      newline="\n")
+    for stub in (bin_dir / "uci", initd / "network", initd / "dnsmasq"):
+        stub.chmod(0o755)
     env = dict(os.environ, INITD=initd.as_posix(),
                PATH=bin_dir.as_posix() + os.pathsep + os.environ.get("PATH", ""))
     proc = subprocess.run([SH, SCRIPT] + list(args), env=env, capture_output=True, text=True,

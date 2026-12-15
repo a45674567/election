@@ -14,7 +14,7 @@
 AppId={{338F559E-AE20-4728-AB9A-0EF21064530A}
 AppName={#AppName}
 AppVersion={#AppVersion}
-AppPublisherURL=https://github.com/jdemooijau/frca_election_app
+AppPublisherURL=https://github.com/a45674567/election
 DefaultDirName={autopf}\{#AppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin

@@ -1,0 +1,22 @@
+[package]
+name = "frca-election"
+version = "1.5.0"
+edition = "2024"
+license = "MIT"
+
+[lib]
+name = "frca_native"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "signal"] }
+pyo3 = { version = "0.27", features = ["abi3-py311"] }
+rand = "0.9"
+sha2 = "0.10"
+serde_json = "1"
+webbrowser = "1"
+
+[build-dependencies]
+pyo3-build-config = "0.27"

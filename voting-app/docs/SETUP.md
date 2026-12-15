@@ -8,7 +8,7 @@ This document explains how to install the app, set up the laptop and WiFi router
 
 | Item | Notes |
 |------|-------|
-| Laptop | Windows 10/11, 64-bit. No Python needed when you use the installer. |
+| Laptop | Windows x64, Apple silicon Mac, or compatible Ubuntu/Debian desktop. |
 | WiFi router | GL.iNet GL-MT6000 "Flint 2". Other routers may work but are not tested. No internet connection needed. |
 | Ethernet cable | Cat5e or Cat6, 1-2 metres (USB-C to Ethernet adapter if the laptop has no port) |
 | Power board | For laptop and router |
@@ -19,8 +19,9 @@ The setup below gives a fixed network: router at `10.0.0.1`, laptop always at `1
 
 ## Step 1: Install the app
 
-1. Download `FRCA-Election-Setup-<version>.exe` from the
-   [Releases page](https://github.com/jdemooijau/frca_election_app/releases).
+For macOS and Linux installation, data paths, and port 80 alternatives see the [desktop quick start](../../README.md#quick-start). The installer and firewall instructions below apply to Windows. Test your voting URL on the hall network before printing.
+
+1. Download the Windows artifact from [Desktop builds](https://github.com/a45674567/election/actions/workflows/desktop.yml) and extract the setup EXE.
 2. Run it. Windows SmartScreen may say "Windows protected your PC" because
    the installer is not code-signed. Click **More info**, then **Run anyway**.
 3. Accept the administrator prompt. The installer needs it to add the
@@ -35,9 +36,7 @@ The installer:
 - adds two Start menu entries: **FRCA Election** (starts the app) and
   **FRCA Election data folder**.
 
-Start the app from the Start menu. A console window opens and shows the
-version, the data folder and the URLs, and the admin page opens in your
-browser. Closing the console window stops the app. On first launch the setup
+Start the app from the Start menu. The desktop window shows the database path and opens the admin page in your browser. Keep the server running until the election is finished. On first launch the setup
 page asks for your congregation name, WiFi details and a new admin password
 (the default is `admin`).
 
@@ -201,8 +200,8 @@ to restore it if it is missing.
 |---------|----------|
 | Phone can't connect to WiFi | Check the WiFi password. Move closer to the router. |
 | Phone connects but page doesn't load | Run the network check (Step 4). Check the laptop has `10.0.0.2` and the firewall rule exists. |
-| Console says port 80 is in use | Another program holds port 80. Find it with `netstat -ano \| findstr :80`. If you used `captive-portal-on.bat` before, run `captive-portal-off.bat` as administrator, then restart the app. |
-| Console says port 5000 is in use | Another copy of the app is running (installed or from source). Close it. |
+| Window says port 80 is in use | Another program holds port 80. Find it with `netstat -ano \| findstr :80`. If you used `captive-portal-on.bat` before, run `captive-portal-off.bat` as administrator, then restart the app. |
+| Window says port 5000 is in use | Another copy of the app is running (installed or from source). Close it. |
 | Laptop got a different address | Rerun the router script with the laptop's ethernet MAC (Step 2b and 2c). |
 | Phone shows "no internet" | Expected. The router has no internet. The voting app still works. |
 | SmartScreen blocks the installer | Click **More info**, then **Run anyway**. |
@@ -230,30 +229,4 @@ If you change the Voting Base URL after code slips have been printed:
 
 ## For Developers: Running from Source
 
-Running from source still works as before and needs Python 3.11+:
-
-```cmd
-cd voting-app
-pip install -r requirements.txt
-start.bat
-```
-
-`start.bat` serves on port 5000 only, and the data stays in
-`voting-app\data`. For phones to reach the plain `http://10.0.0.2` URL,
-port 80 must be forwarded to 5000: right-click `captive-portal-on.bat` and
-**Run as administrator**.
-
-The port forwarding is stored by Windows and **survives reboots**. Run
-`captive-portal-off.bat` as administrator when you are done, especially on
-a shared or work laptop. Installing the app also removes it (and the
-three firewall rules the batch file adds), because it would block the
-installed app from port 80.
-
-Do not run the installed app and a source copy at the same time; the
-second one finds port 5000 in use and stops.
-
-To build the installer yourself: install
-[Inno Setup 6](https://jrsoftware.org/isinfo.php), then run
-`powershell -File voting-app\packaging\build.ps1`. It runs the tests and
-the display-fit release gate, builds the program with PyInstaller, smoke
-tests it, and writes the installer to `voting-app\packaging\dist\`.
+Follow the [source and build instructions](../../README.md#run-from-source). Source and installed apps both try ports 5000 and 80. Only one instance can run at a time.

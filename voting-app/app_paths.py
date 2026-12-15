@@ -1,32 +1,31 @@
-"""Where the app keeps its data, and where its bundled read-only files live.
+"""Keep writable data separate from installed read-only resources."""
 
-Running from source, both are the app folder, as before. Running as the
-installed (PyInstaller-frozen) program, the install folder under Program
-Files is read-only and replaced on every upgrade, so data lives under
-%ProgramData% instead, and templates/static come from the bundle folder.
-"""
-
+import ntpath
 import os
+import posixpath
+import sys
 
 DATA_DIR_ENV = "FRCA_DATA_DIR"
-PROGRAM_DATA_FALLBACK = r"C:\ProgramData"
 PRODUCT_FOLDER = "FRCA Election"
 
 
-def resolve_data_dir(environ, frozen, base_dir):
-    """Return the data folder: FRCA_DATA_DIR, else ProgramData when frozen,
-    else <base_dir>/data."""
-    override = environ.get(DATA_DIR_ENV)
-    if override:
+def resolve_data_dir(environ, frozen, base_dir, platform=sys.platform):
+    if override := environ.get(DATA_DIR_ENV):
         return override
-    if frozen:
-        program_data = environ.get("ProgramData") or PROGRAM_DATA_FALLBACK
-        return os.path.join(program_data, PRODUCT_FOLDER, "data")
-    return os.path.join(base_dir, "data")
+    if not frozen:
+        return os.path.join(base_dir, "data")
+    if platform == "win32":
+        return ntpath.join(environ.get("ProgramData") or r"C:\ProgramData", PRODUCT_FOLDER, "data")
+    home = environ.get("HOME") or os.path.expanduser("~")
+    if platform == "darwin":
+        return posixpath.join(home, "Library", "Application Support", PRODUCT_FOLDER, "data")
+    root = environ.get("XDG_DATA_HOME", "")
+    if not posixpath.isabs(root):
+        root = posixpath.join(home, ".local", "share")
+    return posixpath.join(root, "frca-election", "data")
 
 
 def resolve_bundle_dir(frozen, meipass, module_dir):
-    """Return the folder holding templates, static and docs."""
     if frozen and meipass:
         return meipass
     return module_dir
