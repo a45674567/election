@@ -327,3 +327,30 @@ def test_confirmation_racing_sweep_counts_once(voting_client):
     assert _provisional_count() == 0
     with app.app_context():
         assert get_db().execute("SELECT digital_ballot_count FROM round_counts").fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("action", ["change", "back", "resubmit"])
+def test_deadline_precedes_late_actions_between_sweeps(voting_client, action):
+    voting_client.post("/submit", data={"office_1": "1"})
+    _expire_provisionals()
+    if action == "back":
+        result = voting_client.get("/ballot", follow_redirects=True)
+    else:
+        data = {"office_1": "2"}
+        if action == "change":
+            data["change"] = 1
+        result = voting_client.post("/submit", data=data, follow_redirects=True)
+    assert b"Vote recorded" in result.data
+    with app.app_context():
+        assert [r[0] for r in get_db().execute("SELECT candidate_id FROM votes")] == [1]
+    assert _provisional_count() == 0
+
+
+def test_rescan_preserves_pending_vote(voting_client):
+    voting_client.post("/submit", data={"office_1": 1})
+    other = app.test_client().get("/v/RVWTST", follow_redirects=True)
+    assert b"already being reviewed" in other.data
+    assert b"Candidate A" not in other.data
+    original = voting_client.get("/v/RVWTST", follow_redirects=True)
+    assert b"Change selection" in original.data and b"Candidate A" in original.data
+    assert _provisional_count() == 1

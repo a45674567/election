@@ -1634,16 +1634,14 @@ _HANDOUT_PREAMBLE = [
 ]
 
 _HANDOUT_PICK_ONE = (
-    "You vote one way only - paper or phone, whichever you prefer. If "
-    "anything goes wrong with your phone, just use the paper ballot "
-    "instead."
+    "Vote once, on paper or by phone. If you tapped Review ballot, ask "
+    "the chairman to check your vote status before using paper."
 )
 
 _HANDOUT_FAQ_INTRO = (
-    "Phone voting is new. Below are the safeguards that make sure no "
-    "brother can vote twice, no vote is lost, and the count always "
-    "reconciles. Voting on paper continues to work exactly as before; "
-    "phone voting is opt-in."
+    "Phone voting is optional. The chairman checks the combined count "
+    "against the register. If you lose your connection during review, your "
+    "ballot may still count. Reopen the voting page on the same phone."
 )
 
 _HANDOUT_FAQ = [

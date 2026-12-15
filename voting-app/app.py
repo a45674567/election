@@ -2050,7 +2050,7 @@ def admin_toggle_voting(election_id):
     # advancing display_phase to 4 for the final summary view.
     if new_state == 0:
         # Cast pending provisional ballots first — those voters pressed
-        # "Cast Your Vote" while the round was open, so they count even if
+        # "Review ballot" while the round was open, so they count even if
         # their review countdown hadn't expired yet.
         sweep_provisional_ballots(closing=(election_id, election["current_round"]))
     else:
@@ -3534,6 +3534,10 @@ def voter_enter_code(prefill_code=None):
             "ORDER BY id DESC LIMIT 1"
         ).fetchone()
 
+    if session.get("provisional_pending") and (not prefill_code or
+            hash_code(prefill_code.strip()) == session.get("code_hash")):
+        return redirect(url_for("review_status"))
+
     # QR scan with code: validate immediately and skip to ballot
     if prefill_code:
         code = prefill_code.strip().upper()
@@ -3576,9 +3580,6 @@ def voter_enter_code(prefill_code=None):
 
         # Validation failed - fall through to enter_code page (no prefill)
         prefill_code = None
-
-    if session.get("provisional_pending"):
-        return redirect(url_for("review_status"))
 
     # / mirrors the projector's display state for any phone that lands
     # here. The wait/code-entry page (enter_code.html) is reserved for
@@ -3658,6 +3659,8 @@ def voter_validate_code():
 
     code_raw = request.form.get("code", "")
     code = code_raw.strip().upper()
+    if session.get("provisional_pending") and hash_code(code) == session.get("code_hash"):
+        return redirect(url_for("review_status"))
     eid = election["id"] if election else None
     rnd = election["current_round"] if election else None
 
@@ -3700,6 +3703,22 @@ def voter_validate_code():
     log_voter_audit(eid, code, "code_accepted", "Form submit accepted",
                     round_number=rnd)
     return redirect(url_for("voter_ballot"))
+
+
+def _cancel_review(db, code_hash):
+    """Only an unexpired review on this phone can be cancelled."""
+    if not session.get("provisional_pending"):
+        return
+    with db:
+        deleted = db.execute(
+            "DELETE FROM provisional_ballots WHERE code_hash=? AND cast_deadline>datetime('now','localtime')",
+            (code_hash,))
+    if not deleted.rowcount:
+        # The clock may have passed the deadline before the next server tick.
+        sweep_provisional_ballots()
+        if _review_recorded(db):
+            return redirect(url_for("voter_confirmation"))
+    session.pop("provisional_pending", None)
 
 
 @app.route("/ballot", methods=["GET"])
@@ -3752,11 +3771,12 @@ def voter_ballot():
     # Back on the ballot (e.g. browser Back from the review screen): cancel
     # any pending provisional ballot so the sweep can't cast superseded
     # selections while the voter is re-picking.
-    with db:
-        db.execute("DELETE FROM provisional_ballots WHERE code_hash = ?", (code_h,))
-        if _review_recorded(db):
-            return redirect(url_for("voter_confirmation"))
-    session.pop("provisional_pending", None)
+    recorded = _cancel_review(db, code_h)
+    if recorded:
+        return recorded
+    if db.execute("SELECT 1 FROM provisional_ballots WHERE code_hash=?", (code_h,)).fetchone():
+        flash("A ballot is already being reviewed with this code. Check the original phone.", "error")
+        return redirect(url_for("next_voter"))
 
     offices = db.execute(
         "SELECT * FROM offices WHERE election_id = ? ORDER BY sort_order",
@@ -3839,14 +3859,12 @@ def voter_submit():
         flash(message if message.startswith("Too many selections") else "Invalid selection.", "error")
         return redirect(url_for("voter_ballot"))
 
-    # "Change My Selection" from the review screen: cancel the provisional
+    # "Change selection" from the review screen: cancel the provisional
     # ballot and go back to the ballot with the choices still ticked.
     if request.form.get("change"):
-        with db:
-            db.execute("DELETE FROM provisional_ballots WHERE code_hash = ?", (code_h,))
-            if _review_recorded(db):
-                return redirect(url_for("voter_confirmation"))
-        session.pop("provisional_pending", None)
+        recorded = _cancel_review(db, code_h)
+        if recorded:
+            return recorded
         office_candidates = []
         for office in offices:
             candidates = db.execute(
@@ -3862,6 +3880,11 @@ def voter_submit():
             voter_code=session.get("used_code"),
         ))
         return no_cache(resp)
+
+    if session.get("provisional_pending"):
+        sweep_provisional_ballots()
+        if _review_recorded(db):
+            return redirect(url_for("voter_confirmation"))
 
     # First submit: show the review screen instead of casting straight away.
     # The voter checks his selection, can go back and change it, and the

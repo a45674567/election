@@ -90,7 +90,7 @@ Follow [SETUP.md](SETUP.md) to test with the router and a few phones.
 
 - The projector shows how many votes have been cast.
 - The task team helps brothers who need assistance.
-- Phones can be shared — the confirmation page redirects to code entry for the next brother.
+- For a shared phone, wait for **Vote recorded** and tap **Next voter** before handing it over.
 - Vote counts are hidden on the projector by default.
 
 ### Closing Voting

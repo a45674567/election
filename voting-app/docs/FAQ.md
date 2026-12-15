@@ -44,7 +44,7 @@ insensitive.
 
 ### What if my phone won't connect to the WiFi?
 
-Use the paper ballot instead. The dual-sided card you received has a
+If you have already tapped **Review ballot**, reconnect and check the voting page or ask the chairman before using paper. Otherwise use the paper ballot. The dual-sided card you received has a
 paper ballot on one side and the code/QR on the other. Pen, mark,
 hand in. The system counts paper and digital together.
 
@@ -119,8 +119,7 @@ Three layers of verification:
 
 Open the Voter audit log. Search for his code. The log records every
 attempt that code made (accepted, rejected_invalid, rejected_used,
-etc.) along with the timestamp. If `vote_submitted` is logged for
-that code, the vote was counted. If `rejected_already_used` appears
+etc.) along with the timestamp. A `vote_submitted` entry for that code confirms a manual submission. Automatic submissions omit the code, so absence from this filtered log does not mean the ballot failed. Check the receipt on the original phone. If `rejected_already_used` appears
 twice, two scans of the same QR slip - benign or worth investigating.
 
 ### Can I see who voted for whom?

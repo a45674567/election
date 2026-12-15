@@ -42,6 +42,8 @@ def run(data):
         assert page.locator("html").get_attribute("data-layout")
 
     def check(page, name):
+        page.wait_for_load_state("load")
+        assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--page').trim()")
         overlap = page.evaluate("document.documentElement.scrollWidth - innerWidth")
         page.screenshot(path=str(OUT / (layout + "_" + name + ".png")), full_page=True)
         assert overlap <= 1, (name, overlap, page.url)

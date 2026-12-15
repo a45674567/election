@@ -33,8 +33,8 @@ When you first open the admin panel a setup wizard guides you through:
 - **Short name** — used in PDF filenames
 - **WiFi network name (SSID) and password** — printed on every code
   slip so voters know which network to join
-- **Voting Base URL** — encoded in the QR code on every slip; for most
-  congregations the default `http://church.vote` is right
+- **Voting Base URL** and **QR Code URL** — the printed address and the
+  address a phone opens when scanning. Check both on the voting network.
 - **Admin password** — change from the default; at least 6 characters
 
 ![Setup Wizard](../../screenshots/04_setup_wizard_filled.png)
@@ -45,8 +45,7 @@ When you first open the admin panel a setup wizard guides you through:
 
 ### 2. Maintain the member list
 
-The dashboard reads top-to-bottom as a three-step flow. Step 2,
-**Attendance Lists**, opens the member directory.
+On the dashboard, choose **Members** to open the member directory.
 
 ![Dashboard — empty](../../screenshots/05_dashboard_empty.png)
 
@@ -160,7 +159,7 @@ also hand in a paper ballot.
 A brother connects to the church WiFi, then opens the voting URL
 printed on the slip (or scans the QR code).
 
-**Step 1:** Enter the 6-character code (or arrive via QR).
+**Step 1:** Enter the 6-character code and tap **Submit Code**, or scan the QR code to skip this step.
 
 ![Enter code](../../screenshots/13_voter_enter_code.png)
 
@@ -174,14 +173,15 @@ the time shown or when the round closes, even if the phone sleeps.
 The server allows the review interval set in Settings (eight seconds
 by default) plus two seconds for delivery.
 
+![Review](../../screenshots/16_review.png)
+
 **Step 4:** On confirmation (manual or automatic) the code is burned
 and cannot be reused. The vote is recorded anonymously — no link from
 code to vote exists in the database.
 
 ![Confirmation](../../screenshots/17_voter_confirmation.png)
 
-The confirmation page displays the burned code and a clear "Next
-voter" button so a phone can be passed along without confusion.
+The confirmation page displays the burned code and a **Next voter** button so a phone can be passed along without confusion.
 
 > **Partial ballots:** under-voting is allowed; the check screen shows
 > an extra warning ("you have not used all your votes") before the
@@ -202,7 +202,7 @@ The **Voting** step shows live ballot counts while voting is open:
   are participants (e.g. someone voted online and also handed in paper)
 - A **View voter audit log** link for diagnostics
 
-The projector display shows a progress bar and Article 6 thresholds.
+The projector shows turnout. The chairman can check the Article 6 thresholds in the administration panel.
 
 ![Projector](../../screenshots/21_projector_display.png)
 
@@ -240,9 +240,7 @@ the per-candidate totals to the congregation.
 For each candidate the projector now shows:
 
 - Total votes (digital + paper + postal-this-round)
-- Article 6a tick (more than `valid_votes ÷ vacancies ÷ 2`)
-- Article 6b tick (at least `⌈participants × 2/5⌉`)
-- A green **ELECTED** badge for candidates who meet both thresholds
+- An **ELECTED** label for candidates who meet both thresholds
   *and* are within the top-N by vote count (where N = office vacancies)
 
 ### 17. Decide what's next

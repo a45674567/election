@@ -25,7 +25,7 @@ When you arrive:
 2. **Receive one voting card.** After the chairman has opened the election, the task team hands out a dual-sided card. One side is a paper ballot; the other side is a code slip for voting on your phone.
 3. **Choose which side to use.** You can vote on paper or on your phone — whichever you prefer. If you don't have a phone with you, you can borrow one from another brother — your code slip is the only thing that identifies your vote, so the phone you use does not matter. See below.
 
-> **Paper is always an option.** The paper ballot and the phone code are on the same card. If at any point the phone method doesn't work for you — for any reason — simply use the paper ballot side instead. Paper ballots are counted together with the digital votes. No one will know which method you used.
+> **Paper is always an option.** The paper ballot and the phone code are on the same card. If you have tapped **Review ballot**, check your vote status with the chairman before using paper. Your phone ballot may already count. Paper ballots are counted together with the digital votes. No one will know which method you used.
 
 ---
 
@@ -37,11 +37,11 @@ The WiFi network name is shown on the projector at the front of the hall. There 
 
 ### Step 2: Open the voting page and enter your code
 
-Either scan the QR code on your card, or open the web address shown on the projector. You will see this screen:
+Scan the QR code on your card to go directly to your ballot. If you type the web address on the projector instead, you will see this screen.
 
 ![Enter your code](../../screenshots/13_voter_enter_code.png)
 
-Type the 6-character code from your card and tap **Continue**. Codes are case-insensitive.
+Type the 6-character code from your card and tap **Submit Code**. Codes are case-insensitive.
 
 ### Step 3: Mark your ballot
 
@@ -55,6 +55,8 @@ You may leave it blank if you wish — a partial or blank ballot remains valid t
 
 Tap **Review ballot** to check your choices. Tap **Cast now** if they are right, or **Change selection** to go back. If you do nothing, your ballot counts automatically at the time shown or when voting closes, even if you close the page.
 
+![Review](../../screenshots/16_review.png)
+
 Once cast, you will see a confirmation screen:
 
 ![Confirmation](../../screenshots/17_voter_confirmation.png)
@@ -63,7 +65,7 @@ Your code is now used and cannot be used again. The vote is recorded anonymously
 
 ### Sharing a phone
 
-If a brother doesn't have a phone, he can borrow one. After a vote is cast, the app returns to the code-entry screen so the next brother can enter his own code and vote on the same device.
+If a brother doesn't have a phone, he can borrow one. Wait for **Vote recorded**, then tap **Next voter**. Pass the phone on when the empty code field appears.
 
 ---
 
