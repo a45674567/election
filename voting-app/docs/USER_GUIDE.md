@@ -168,11 +168,11 @@ printed on the slip (or scans the QR code).
 
 ![Ballot](../../screenshots/15_voter_ballot.png)
 
-**Step 3:** Tap **Cast Your Vote**. A "Check your selection" screen
-lists the chosen candidates with **Confirm** and **Change My
-Selection** buttons. If the brother does nothing, the vote is cast
-automatically after a short countdown (default 8 seconds, adjustable
-in Settings) — so a phone left on the check screen still counts.
+**Step 3:** Tap **Review ballot**. Check your selection and tap **Cast now**
+or **Change selection**. If you do nothing, the ballot is recorded at
+the time shown or when the round closes, even if the phone sleeps.
+The server allows the review interval set in Settings (eight seconds
+by default) plus two seconds for delivery.
 
 **Step 4:** On confirmation (manual or automatic) the code is burned
 and cannot be reused. The vote is recorded anonymously — no link from

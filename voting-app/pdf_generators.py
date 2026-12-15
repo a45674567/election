@@ -25,17 +25,22 @@ from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase.pdfmetrics import stringWidth
 
 from name_formatting import shorten_to_fit
+from appearance import print_skin
 
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
 
-NAVY = HexColor("#1A3353")
-GOLD = HexColor("#D4A843")
+def _ink():
+    return HexColor(print_skin()["color"])
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
+
+def _rule():
+    return HexColor("#b58b32") if print_skin()["layout"] == "paper" else _ink()
+
+
+def _heading_font():
+    return "Times-Roman" if print_skin()["layout"] == "paper" else "Helvetica-Bold"
 
 
 def _generate_qr_image(url, size=120):
@@ -138,11 +143,11 @@ def draw_code_slip(c, x, top_y, w, cell_h, code, wifi_ssid, wifi_password,
     c.setLineWidth(1)
 
     # --- Header: "Vote with phone" + rule ---
-    c.setFont("Helvetica-Bold", 13)
-    c.setFillColor(HexColor("#000000"))
+    c.setFont(_heading_font(), 13)
+    c.setFillColor(_ink())
     c.drawCentredString(cx, y, "Vote with phone")
     y -= 3.5 * mm
-    c.setStrokeColor(HexColor("#000000"))
+    c.setStrokeColor(_rule())
     c.setLineWidth(1.5)
     c.line(x + 3 * mm, y, x + w - 3 * mm, y)
     c.setLineWidth(1)
@@ -434,8 +439,8 @@ def generate_counter_sheet_pdf(election_name, congregation_name, offices_data,
 
         # Each office gets its own page(s)
         # Header
-        c.setFillColor(NAVY)
-        c.setFont("Helvetica-Bold", 14)
+        c.setFillColor(_ink())
+        c.setFont(_heading_font(), 14)
         c.drawCentredString(width / 2, height - 18 * mm, "Paper Ballot Counting Sheet")
         c.setFont("Helvetica", 9)
         c.setFillColor(HexColor("#666666"))
@@ -449,7 +454,7 @@ def generate_counter_sheet_pdf(election_name, congregation_name, offices_data,
                      "Date: _______________")
 
         # Office title
-        c.setFillColor(NAVY)
+        c.setFillColor(_ink())
         c.setFont("Helvetica-Bold", 12)
         c.drawString(margin, height - 42 * mm,
                      f"For {office['name']} (select {office['max_selections']})")
@@ -469,7 +474,7 @@ def generate_counter_sheet_pdf(election_name, congregation_name, offices_data,
 
             # Candidate name -- shortened to fit between the left margin
             # and the start of the tally grid (with a small visual buffer).
-            c.setFillColor(NAVY)
+            c.setFillColor(_ink())
             c.setFont("Helvetica-Bold", 10)
             name_max_w = tally_start - margin - 4 * mm
             display_name = shorten_to_fit(
@@ -477,7 +482,7 @@ def generate_counter_sheet_pdf(election_name, congregation_name, offices_data,
             c.drawString(margin, y, display_name)
 
             # Total box (right side)
-            c.setStrokeColor(NAVY)
+            c.setStrokeColor(_ink())
             c.setFont("Helvetica", 7)
             c.setFillColor(HexColor("#666666"))
             c.drawString(total_col, y, "Total")
@@ -515,7 +520,7 @@ def generate_counter_sheet_pdf(election_name, congregation_name, offices_data,
                         label_x = gx + group_span + group_gap / 2
                         c.drawCentredString(label_x, by + 1.2 * mm,
                                             str(boxes_drawn))
-                        c.setFillColor(NAVY)
+                        c.setFillColor(_ink())
                         c.setStrokeColor(HexColor("#CCCCCC"))
 
                 row += 1
@@ -773,12 +778,12 @@ def generate_paper_ballot_pdf(election_name, round_number, office_data,
             y = ballot_top - 5 * mm - vcenter_offset
 
             # Title
-            c.setFillColor(NAVY)
-            c.setFont("Helvetica-Bold", title_pt)
+            c.setFillColor(_ink())
+            c.setFont(_heading_font(), title_pt)
             c.drawCentredString(cx, y, election_name)
             line_inset = 4 * mm
             line_y = y - 2 * mm
-            c.setStrokeColor(NAVY)
+            c.setStrokeColor(_ink())
             c.setLineWidth(0.5)
             c.line(x + line_inset, line_y, x + col_w - line_inset, line_y)
 
@@ -802,7 +807,7 @@ def generate_paper_ballot_pdf(election_name, round_number, office_data,
                     office = item["office"]
                     candidates = item["candidates"]
 
-                    c.setFillColor(NAVY)
+                    c.setFillColor(_ink())
                     c.setFont("Helvetica-Bold", office_title_pt)
                     c.drawString(ox, oy,
                                  f"For {office['name']} (select {office['max_selections']})")
@@ -811,11 +816,11 @@ def generate_paper_ballot_pdf(election_name, round_number, office_data,
                     name_max_w = sub_w - (box_mm + 5) * mm
                     last_idx = len(candidates) - 1
                     for ci_, cand in enumerate(candidates):
-                        c.setStrokeColor(NAVY)
+                        c.setStrokeColor(_ink())
                         c.setFillColor(HexColor("#FFFFFF"))
                         c.rect(ox + 1 * mm, oy - 0.5 * mm, box_mm * mm, box_mm * mm)
 
-                        c.setFillColor(NAVY)
+                        c.setFillColor(_ink())
                         c.setFont("Helvetica", cand_pt)
                         display_name = shorten_to_fit(
                             cand["name"], name_max_w, "Helvetica", cand_pt)
@@ -865,7 +870,8 @@ def generate_results_pdf(election_name, rounds_data, is_demo=False):
 
     # Title
     title_style = styles["Title"]
-    title_style.textColor = NAVY
+    title_style.textColor = _ink()
+    title_style.fontName = _heading_font()
     elements.append(Paragraph(election_name, title_style))
     elements.append(Paragraph(
         f"Results as at {datetime.now().strftime('%d %B %Y %H:%M')}", styles["Normal"]
@@ -929,7 +935,7 @@ def generate_results_pdf(election_name, rounds_data, is_demo=False):
             total_row = len(table_data) - 1
             table = Table(table_data, colWidths=col_widths)
             table.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, 0), NAVY),
+                ("BACKGROUND", (0, 0), (-1, 0), _ink()),
                 ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
                 ("ALIGN", (1, 0), (-1, -1), "CENTER"),
                 ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
@@ -1116,12 +1122,12 @@ def _draw_ballot_card(c, x, top_y, card_w, card_h, election_name,
     cx = x + card_w / 2
     y = top_y - 5 * mm - vcenter_offset
 
-    c.setFillColor(HexColor("#000000"))
-    c.setFont("Helvetica-Bold", title_pt)
+    c.setFillColor(_ink())
+    c.setFont(_heading_font(), title_pt)
     c.drawCentredString(cx, y, election_name)
     line_inset = 6 * mm
     line_y = y - 2 * mm
-    c.setStrokeColor(HexColor("#000000"))
+    c.setStrokeColor(_rule())
     c.setLineWidth(0.5)
     c.line(x + line_inset, line_y, x + card_w - line_inset, line_y)
     y -= heading_to_body_gap
@@ -1398,12 +1404,13 @@ def generate_attendance_register_pdf(members):
     styles = getSampleStyleSheet()
 
     title_style = styles["Title"]
-    title_style.textColor = NAVY
+    title_style.textColor = _ink()
+    title_style.fontName = _heading_font()
     title_style.fontSize = 16
 
     range_style = ParagraphStyle(
-        "SurnameRange", parent=styles["Heading1"], textColor=NAVY,
-        fontSize=22, leading=26, alignment=1, borderColor=GOLD,
+        "SurnameRange", parent=styles["Heading1"], textColor=_ink(),
+        fontSize=22, leading=26, alignment=1, borderColor=_rule(),
         borderWidth=2, borderPadding=8, spaceBefore=4, spaceAfter=8,
     )
 
@@ -1447,7 +1454,7 @@ def generate_attendance_register_pdf(members):
         table = Table(table_data, colWidths=col_widths,
                       rowHeights=row_heights, repeatRows=1)
         table.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), NAVY),
+            ("BACKGROUND", (0, 0), (-1, 0), _ink()),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
             ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
             ("FONTSIZE", (0, 0), (-1, -1), 12),
@@ -1499,7 +1506,8 @@ def generate_av_instructions_pdf(election_name, wifi_ssid, wifi_password,
 
     # Title bar
     title_style = styles["Title"]
-    title_style.textColor = NAVY
+    title_style.textColor = _ink()
+    title_style.fontName = _heading_font()
     title_style.fontSize = 26
     title_style.leading = 32
     elements.append(Paragraph("Notes for the AV team", title_style))
@@ -1513,7 +1521,7 @@ def generate_av_instructions_pdf(election_name, wifi_ssid, wifi_password,
 
     # Step content styles
     h_style = getSampleStyleSheet()["Heading3"]
-    h_style.textColor = NAVY
+    h_style.textColor = _ink()
     h_style.fontSize = 18
     h_style.leading = 22
     h_style.spaceAfter = 2
@@ -1574,7 +1582,7 @@ def generate_av_instructions_pdf(election_name, wifi_ssid, wifi_password,
         ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
         ("LEFTPADDING", (1, 0), (1, -1), 12),
         # Navy badges in column 0
-        ("BACKGROUND", (0, 0), (0, -1), NAVY),
+        ("BACKGROUND", (0, 0), (0, -1), _ink()),
         # Thin separator lines between rows
         ("LINEBELOW", (0, 0), (-1, -2), 0.5, HexColor("#DDDDDD")),
         # Outer card border
@@ -1781,18 +1789,18 @@ def _hd_slip_thumb(c, office_data, wifi_ssid, wifi_password, base_url,
 
 def _hd_column(c, x, y_top, w, h, title, thumb_h, thumb_fn, steps):
     """Draw one bordered column: heading, thumbnail strip, numbered steps."""
-    _hd_panel(c, x, y_top - h, w, h, _HANDOUT_PANEL, NAVY)
+    _hd_panel(c, x, y_top - h, w, h, _HANDOUT_PANEL, _ink())
 
     pad_x = 5 * mm
     inner_x = x + pad_x
     inner_w = w - 2 * pad_x
     y = y_top - 4 * mm
 
-    c.setFont("Helvetica-Bold", 16)
-    c.setFillColor(NAVY)
+    c.setFont(_heading_font(), 16)
+    c.setFillColor(_ink())
     c.drawCentredString(x + w / 2, y - 5.6 * mm, title)
     y -= 7.6 * mm
-    c.setStrokeColor(GOLD)
+    c.setStrokeColor(_rule())
     c.setLineWidth(2)
     c.line(inner_x, y, inner_x + inner_w, y)
     c.setLineWidth(1)
@@ -1814,8 +1822,8 @@ def _draw_handout_front(c, election_name, office_data, wifi_ssid,
     cx = page_w / 2
     y = page_h - margin
 
-    c.setFont("Helvetica-Bold", 26)
-    c.setFillColor(NAVY)
+    c.setFont(_heading_font(), 26)
+    c.setFillColor(_ink())
     c.drawCentredString(cx, y - 7.6 * mm, "How to Vote")
     y -= 9.6 * mm
 
@@ -1839,7 +1847,7 @@ def _draw_handout_front(c, election_name, office_data, wifi_ssid,
     # "Before you vote" box
     heading = Paragraph(
         "BEFORE YOU VOTE",
-        _hd_style("hd_pre_h", "Helvetica-Bold", 12, 15, NAVY))
+        _hd_style("hd_pre_h", "Helvetica-Bold", 12, 15, _ink()))
     items = _hd_steps(_HANDOUT_PREAMBLE, size=11)
     inner_w = content_w - 10 * mm
     box_h = (_hd_para_height(c, heading, inner_w) + 1.5 * mm
@@ -1857,7 +1865,7 @@ def _draw_handout_front(c, election_name, office_data, wifi_ssid,
     # "One way only" line
     pick_one = Paragraph(
         _HANDOUT_PICK_ONE,
-        _hd_style("hd_pick", "Helvetica-Oblique", 12, 16, NAVY, align=1))
+        _hd_style("hd_pick", "Helvetica-Oblique", 12, 16, _ink(), align=1))
     y = _hd_draw_para(c, pick_one, margin, y, content_w) - 4 * mm
 
     # The footer sits on the bottom margin; the columns fill what is
@@ -1887,9 +1895,9 @@ def _draw_handout_front(c, election_name, office_data, wifi_ssid,
         "name is on the code slip." % (_hd_escape(wifi_ssid), wifi_note),
         "Scan the QR code on the code slip with your phone camera, or "
         "type the URL shown into your browser.",
-        "Tick your candidates and tap <b>Cast Your Vote</b>. A check "
-        "screen shows your selection. Confirm it (or change it), and "
-        "your vote is registered.",
+        "Tick your candidates and tap <b>Review ballot</b>. A check "
+        "screen shows your selection. Tap <b>Cast now</b> or <b>Change selection</b>. "
+        "Otherwise your ballot is cast at the time shown or when voting closes.",
         "<b>Tear up the card.</b> Your phone vote is the one counted; "
         "do not also submit the paper ballot.",
     ])
@@ -1933,7 +1941,7 @@ def _draw_handout_front(c, election_name, office_data, wifi_ssid,
     c.setStrokeColor(_HANDOUT_RULE)
     c.line(margin, footer_top, margin + content_w, footer_top)
     c.setFont("Helvetica-Bold", 11)
-    c.setFillColor(NAVY)
+    c.setFillColor(_ink())
     c.drawString(margin, footer_top - 6 * mm, "More information?")
     c.setFont("Helvetica", 10)
     c.setFillColor(_HANDOUT_BODY)
@@ -1953,12 +1961,12 @@ def _draw_handout_back(c):
 
     title = Paragraph(
         "Phone voting: frequently asked questions",
-        _hd_style("hd_faq_title", "Helvetica-Bold", 26, 30, NAVY, align=1))
+        _hd_style("hd_faq_title", _heading_font(), 26, 30, _ink(), align=1))
     y = _hd_draw_para(c, title, margin, y, content_w) - 6 * mm
 
     intro = Paragraph(
         _HANDOUT_FAQ_INTRO,
-        _hd_style("hd_faq_intro", "Helvetica", 12, 18, NAVY))
+        _hd_style("hd_faq_intro", "Helvetica", 12, 18, _ink()))
     y = _hd_draw_para(c, intro, margin, y, content_w) - 6 * mm
 
     bar_x = margin
@@ -1966,13 +1974,13 @@ def _draw_handout_back(c):
     text_w = content_w - 4 * mm
     for question, answer in _HANDOUT_FAQ:
         q_para = Paragraph(
-            question, _hd_style("hd_faq_q", "Helvetica-Bold", 13, 16, NAVY))
+            question, _hd_style("hd_faq_q", "Helvetica-Bold", 13, 16, _ink()))
         a_para = Paragraph(
             answer,
             _hd_style("hd_faq_a", "Helvetica", 11, 16.5, _HANDOUT_BODY))
         block_h = (_hd_para_height(c, q_para, text_w) + 1.5 * mm
                    + _hd_para_height(c, a_para, text_w))
-        c.setStrokeColor(GOLD)
+        c.setStrokeColor(_rule())
         c.setLineWidth(3)
         c.line(bar_x, y, bar_x, y - block_h)
         c.setLineWidth(1)
@@ -2268,13 +2276,14 @@ def generate_minutes_docx(
     style.font.size = Pt(11)
     style.paragraph_format.space_after = Pt(6)
 
-    navy = RGBColor(0x1A, 0x33, 0x53)
+    navy = RGBColor.from_string(print_skin()["color"][1:].upper())
 
     # -- Helper: add a heading with navy colour --
     def _heading(text, level=1):
         h = doc.add_heading(text, level=level)
         for run in h.runs:
             run.font.color.rgb = navy
+            run.font.name = "Georgia" if print_skin()["layout"] == "paper" else "Calibri"
         return h
 
     # -- Helper: add a paragraph --

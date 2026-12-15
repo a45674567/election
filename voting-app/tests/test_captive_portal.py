@@ -353,24 +353,23 @@ def test_phone_display_shows_elected_tag_when_projector_does(client):
     from app import app as flask_app, get_db
     eid = _seed_election_with_candidates(voting_open=0, show_results=1, display_phase=4)
     with flask_app.app_context():
-        get_db().execute(
-            "UPDATE candidates SET elected = 1 WHERE name = 'Smith John'"
-        )
-        get_db().commit()
+        db = get_db()
+        db.execute("INSERT INTO round_counts (election_id, round_number, participants) VALUES (?,1,1)", (eid,))
+        db.execute("INSERT INTO votes (election_id, round_number, candidate_id) "
+                   "SELECT ?,1,id FROM candidates WHERE name='Smith John'", (eid,))
+        db.commit()
     _set_voted_session(client, eid)
     resp = client.get("/")
     assert resp.status_code == 200
     assert b"Smith John" in resp.data
-    assert b"ELECTED" in resp.data
-    assert b'class="elected-tag"' in resp.data
+    assert b'Smith John<span class="elected-tag">ELECTED</span>' in resp.data
+    assert b'Doe Jane<span class="elected-tag">' not in resp.data
 
 
 def test_phone_display_no_elected_tag_while_voting_open(client):
     """ELECTED tag must not render next to a candidate name while voting
     is open even if show_results is on. Mirrors the projector gate.
 
-    The literal string 'ELECTED' lives in the page's <script> as a JS
-    template, so we check the server-rendered candidate row directly.
     """
     from app import app as flask_app, get_db
     eid = _seed_election_with_candidates(voting_open=1, show_results=1, display_phase=4)

@@ -28,6 +28,7 @@ if (-not $SkipChangelogCheck) {
 Step "Build Rust module" { python packaging/build_native.py }
 Step "Tests" { python -m pytest -q }
 Step "Display fit release gate" { python scripts/check_display_fit.py }
+Step "Browser workflows" { python scripts/check_interfaces.py }
 
 $Venv = "$Packaging\.venv-build"
 if (-not (Test-Path "$Venv\Scripts\python.exe")) {

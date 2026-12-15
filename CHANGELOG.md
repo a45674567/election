@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-15
+
+### Added
+
+- Choose Modern ballot paper, Contemporary civic or a custom layout and colour independently for the launcher, administration, check-in, volunteer counting, voter phones, projector and printed materials.
+- Administrators can compare closed-round tally exports with a SHA-256 checksum generated in Rust. The export includes aggregate counts only.
+- Voters and paper counters can complete their workflows with HTML forms and JavaScript disabled.
+
+### Fixed
+
+- The desktop server records unattended reviews at their deadline even without an open projector. Receipts check that the code was used.
+- Projector scaling now includes the welcome and final screens. Hidden candidate totals stay out of the public display feed until results are shown.
+
 ## [1.5.0] - 2026-12-15
 
 ### Added

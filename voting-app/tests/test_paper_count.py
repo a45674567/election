@@ -140,6 +140,7 @@ def test_count_join_creates_session_and_helper(client):
     client.post(f"/admin/election/{election_id}/voting")
     client.post(f"/admin/election/{election_id}/voting")
     # Simulate burned-code session for a non-admin
+    _mark_used(codes[0])
     with client.session_transaction() as sess:
         sess["used_code"] = codes[0]
         sess["election_id"] = election_id
@@ -170,6 +171,7 @@ def test_count_join_idempotent(client):
     election_id, codes = _setup_paper_count_election(client)
     client.post(f"/admin/election/{election_id}/voting")
     client.post(f"/admin/election/{election_id}/voting")
+    _mark_used(codes[0])
     with client.session_transaction() as sess:
         sess["used_code"] = codes[0]
         sess["election_id"] = election_id
@@ -202,6 +204,7 @@ def test_count_helper_page_shows_candidates(client):
     election_id, codes = _setup_paper_count_election(client)
     client.post(f"/admin/election/{election_id}/voting")  # USE THE CORRECT ROUTE
     client.post(f"/admin/election/{election_id}/voting")
+    _mark_used(codes[0])
     with client.session_transaction() as sess:
         sess["used_code"] = codes[0]
         sess["election_id"] = election_id
@@ -224,7 +227,13 @@ def test_count_helper_page_shows_candidates(client):
 # Tap, Done, Heartbeat endpoints (Task 5)
 # ---------------------------------------------------------------------------
 
+def _mark_used(code):
+    with app.app_context(), get_db() as db:
+        db.execute("UPDATE codes SET used=1 WHERE plaintext=?", (code,))
+
+
 def _join_count(client, election_id, code):
+    _mark_used(code)
     with client.session_transaction() as sess:
         sess["used_code"] = code
         sess["election_id"] = election_id
@@ -311,6 +320,7 @@ def test_confirmation_shows_assist_button_when_active(client):
     client.post(f"/admin/election/{election_id}/voting")
     client.post(f"/admin/election/{election_id}/voting")
     # Set a burned-code session
+    _mark_used(codes[0])
     with client.session_transaction() as sess:
         sess["used_code"] = codes[0]
         sess["election_id"] = election_id
@@ -336,6 +346,7 @@ def test_confirmation_hides_assist_when_disabled(client):
         codes = get_db().execute(
             "SELECT plaintext FROM codes WHERE election_id = ?", (election_id,)
         ).fetchall()
+    _mark_used(codes[0]["plaintext"])
     with client.session_transaction() as sess:
         sess["used_code"] = codes[0]["plaintext"]
         sess["election_id"] = election_id
@@ -353,6 +364,7 @@ def test_confirmation_hides_assist_while_voting_open(client):
     election_id, codes = _setup_paper_count_election(client)
     # Open voting and leave open
     client.post(f"/admin/election/{election_id}/voting")
+    _mark_used(codes[0])
     with client.session_transaction() as sess:
         sess["used_code"] = codes[0]
         sess["election_id"] = election_id
@@ -381,6 +393,7 @@ def test_confirmation_shows_assist_when_all_votes_in_even_if_voting_open(client)
             (election_id,)
         )
         db.commit()
+    _mark_used(codes[0])
     with client.session_transaction() as sess:
         sess["used_code"] = codes[0]
         sess["election_id"] = election_id
@@ -399,6 +412,7 @@ def test_displayphone_count_cta_appears_only_when_round_closed(client):
     election_id, codes = _setup_paper_count_election(client)
     # Voting open
     client.post(f"/admin/election/{election_id}/voting")
+    _mark_used(codes[0])
     with client.session_transaction() as sess:
         sess["used_code"] = codes[0]
         sess["election_id"] = election_id
@@ -434,6 +448,7 @@ def test_post_vote_count_cta_explains_helper_counter(client):
     election_id, codes = _setup_paper_count_election(client)
     client.post(f"/admin/election/{election_id}/voting")
     client.post(f"/admin/election/{election_id}/voting")
+    _mark_used(codes[0])
     with client.session_transaction() as sess:
         sess["used_code"] = codes[0]
         sess["election_id"] = election_id
@@ -764,6 +779,7 @@ def test_persist_does_not_disturb_existing_vote_tables(client):
     })
     assert resp.status_code in (200, 302)
 
+    _mark_used(codes[1])  # The second helper has voted too.
     # Snapshot row counts before paper-count persist
     with app.app_context():
         db = get_db()
@@ -839,6 +855,7 @@ def test_feature_is_invisible_when_disabled(client):
         plain_codes = [r["plaintext"] for r in get_db().execute(
             "SELECT plaintext FROM codes WHERE election_id = ?", (election_id,)
         ).fetchall()]
+    _mark_used(plain_codes[0])
     with client.session_transaction() as sess:
         sess["used_code"] = plain_codes[0]
         sess["election_id"] = election_id

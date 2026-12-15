@@ -19,18 +19,18 @@
         <thead>
             <tr>
                 <th style="text-align: left;">Candidate</th>
-                <th style="text-align: center;">Digital</th>
-                <th style="text-align: center;">Paper</th>
+                <th style="text-align: right;">Digital</th>
+                <th style="text-align: right;">Paper</th>
                 {% if postal_voter_count > 0 %}
-                <th style="text-align: center;">Postal</th>
+                <th style="text-align: right;">Postal</th>
                 {% endif %}
                 <th style="text-align: right;">Total</th>
                 {% if has_thresholds %}
-                <th style="text-align: center;">6a</th>
-                <th style="text-align: center;">6b</th>
+                <th style="text-align: right;">6a</th>
+                <th style="text-align: right;">6b</th>
                 {% endif %}
                 {% if show_elected %}
-                <th style="text-align: center;">Elected</th>
+                <th style="text-align: right;">Elected</th>
                 {% endif %}
             </tr>
         </thead>
@@ -39,27 +39,27 @@
         {% if cand.active %}
         <tr>
             <td>{{ cand.name }}</td>
-            <td style="text-align: center;">{{ cand.digital }}</td>
-            <td style="text-align: center;">{{ cand.paper }}</td>
+            <td style="text-align: right;">{{ cand.digital }}</td>
+            <td style="text-align: right;">{{ cand.paper }}</td>
             {% if postal_voter_count > 0 %}
-            <td style="text-align: center;">{{ cand.postal }}</td>
+            <td style="text-align: right;">{{ cand.postal }}</td>
             {% endif %}
             <td style="text-align: right; font-weight: 700;">{{ cand.total }}</td>
             {% if has_thresholds %}
-            <td style="text-align: center;">
+            <td style="text-align: right;">
                 {% if cand.passes_6a %}<span style="color: var(--green);">✓</span>
                 {% else %}<span style="color: var(--red); opacity: 0.6;">✗</span>{% endif %}
             </td>
-            <td style="text-align: center;">
+            <td style="text-align: right;">
                 {% if cand.passes_6b %}<span style="color: var(--green);">✓</span>
                 {% else %}<span style="color: var(--red); opacity: 0.6;">✗</span>{% endif %}
             </td>
             {% endif %}
             {% if show_elected %}
-            <td style="text-align: center;">
+            <td style="text-align: right;">
                 {% if cand.meets_threshold %}
                     {% if election.voting_open %}
-                    <span style="color: #B8860B; font-weight: 700; font-size: 12px; white-space: nowrap;">TO BE ELECTED</span>
+                    <span style="color: #805400; font-weight: 700; font-size: 12px; white-space: nowrap;">TO BE ELECTED</span>
                     {% else %}
                     <span style="color: var(--green); font-weight: 700;">ELECTED</span>
                     {% endif %}

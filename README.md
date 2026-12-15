@@ -2,7 +2,7 @@
 
 A self-contained offline voting app for office bearer elections in Free Reformed Churches of Australia. Designed to run on a single laptop in the church hall with a local WiFi router. No internet required.
 
-**Desktop downloads** · Open the latest successful [Desktop builds run](https://github.com/a45674567/election/actions/workflows/desktop.yml) and download the artifact for your operating system. See [Quick start](#quick-start).
+**Desktop downloads** · Choose your operating system in the [latest release](https://github.com/a45674567/election/releases/latest). See [Quick start](#quick-start).
 
 > **Not sure where to begin?** See [where_to_start.md](where_to_start.md) for a signpost that points you to the right document based on your role (council member, technical volunteer, etc.).
 
@@ -34,6 +34,14 @@ This app works best when your congregation has someone comfortable with basic ne
 
 If you would prefer a fully supported solution, consider a commercial voting platform such as ElectionBuddy, or continue with traditional paper ballots. Both are perfectly good options.
 
+## Appearance and voting
+
+Use **Appearance** on the dashboard or launcher to set each interface independently. The recommended mix uses **Contemporary civic** for desktop, administration, check-in and paper counting, and **Modern ballot paper** for voter phones, the projector and printed materials. Choose **Custom** to pair either layout with a dark colour. Changes stay in SQLite. Refresh an open page or regenerate a document to see changes. **Restore recommended mix** resets only appearance.
+
+Voter and counter pages use HTML forms with no JavaScript. Tap **Review ballot** to start the timed review. Choose **Cast now** or **Change selection**. Otherwise the server records the ballot at the displayed deadline or when voting closes, whichever comes first. The default includes eight seconds of review and two seconds for delivery. Wait for **Vote recorded** before handing over the phone with **Next voter** or following the count with **View results**.
+
+After voting closes, **Minutes & archive** offers aggregate results as JSON. Record the SHA-256 checksum separately. Compare it with `shasum -a 256 FILE` on macOS, `sha256sum FILE` on Linux or `Get-FileHash FILE` in PowerShell. A match checks that the exported bytes are unchanged. It cannot prove inclusion of an individual vote or certify an election. See [design notes on receipts, backup and verification](voting-app/docs/FEATURE_REVIEW.md).
+
 ## What is this?
 
 This app lets brothers cast ballots on their phones over a local WiFi network during congregational elections for elders and deacons. It runs on a single laptop. No internet connection required. Paper ballots remain available as a fallback at all times.
@@ -51,13 +59,13 @@ A typical election cycle:
 
 ### Launch from the desktop
 
-The [Desktop builds workflow](https://github.com/a45674567/election/actions/workflows/desktop.yml) builds the installers and app on each push to main. Sign in to GitHub, select a successful run, and unzip the artifact for your platform. The downloads include the web interface, report generators and Python runtime. No development tools are required on the election laptop.
+The [Desktop builds workflow](https://github.com/a45674567/election/actions/workflows/desktop.yml) builds the installers and app on each push to main. Download the package for your platform from [Releases](https://github.com/a45674567/election/releases). The downloads include the web interface, report generators and Python runtime. No development tools are required on the election laptop.
 
 | System | Installation | Data folder |
 |---|---|---|
-| macOS on Apple silicon | Unzip the inner archive, drag **FRCA Election.app** into Applications, then open it. | `~/Library/Application Support/FRCA Election/data` |
+| macOS on Apple silicon | Unzip the macOS archive, drag **FRCA Election.app** into Applications, then open it. | `~/Library/Application Support/FRCA Election/data` |
 | Windows x64 | Run the setup EXE and choose **FRCA Election** from Start. | `%ProgramData%\FRCA Election\data` |
-| Ubuntu 22.04+ or compatible Debian desktop, amd64 | In the extracted folder run `sudo apt install ./frca-election_*.deb` and choose **FRCA Election** from the applications menu. | `$XDG_DATA_HOME/frca-election/data` or `~/.local/share/frca-election/data` |
+| Ubuntu 22.04+ or compatible Debian desktop, amd64 | In the download folder run `sudo apt install ./frca-election_*.deb` and choose **FRCA Election** from the applications menu. | `$XDG_DATA_HOME/frca-election/data` or `~/.local/share/frca-election/data` |
 
 The packages are not publisher-signed or notarized. Only install a build you trust. On macOS you may need to approve first launch in **System Settings → Privacy & Security**.
 
@@ -156,7 +164,7 @@ CHANGELOG.md
 | Production server | Rust, Axum and Tokio |
 | Frontend | HTML/CSS, mobile-first, no JavaScript required in the voter flow |
 
-Everything is self-contained. No CDNs, no internet dependencies, no external services. The voter flow works with JavaScript completely disabled — pure HTML forms on every phone from 2016 onwards.
+Everything is self-contained. No CDNs, no internet dependencies, no external services. The voter flow works with JavaScript completely disabled — HTML forms with server-side validation.
 
 ## License
 

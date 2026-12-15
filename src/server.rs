@@ -88,7 +88,7 @@ impl Server {
             TcpListener::bind("0.0.0.0:80").ok()
         };
         let plain_http = voter.is_some();
-        let (dispatch, database): (Py<PyAny>, String) = init
+        let (dispatch, database, sweep): (Py<PyAny>, String, Py<PyAny>) = init
             .call0(py)
             .and_then(|v| v.extract(py))
             .map_err(|e| format!("Could not initialise the election database and pages. {e}"))?;
@@ -103,6 +103,26 @@ impl Server {
         let mut tasks = Vec::new();
         {
             let _guard = runtime.enter();
+            // Phone pages are script-free. A locked phone or an idle
+            // projector must never stop the review deadline from expiring.
+            let mut stopping = stop.subscribe();
+            let sweep = Arc::new(sweep);
+            tasks.push(runtime.spawn(async move {
+                while tokio::time::timeout(Duration::from_secs(1), stopping.changed())
+                    .await
+                    .is_err()
+                {
+                    let callback = sweep.clone();
+                    let result = tokio::task::spawn_blocking(move || {
+                        Python::attach(|py| callback.call0(py).map(|_| ()))
+                    })
+                    .await;
+                    if !matches!(result, Ok(Ok(()))) {
+                        eprintln!("Failed to process pending ballots. Retrying.");
+                    }
+                }
+                Ok(())
+            }));
             for socket in [Some(admin), voter].into_iter().flatten() {
                 let port = socket.local_addr().map_err(|e| e.to_string())?.port();
                 socket.set_nonblocking(true).map_err(|e| e.to_string())?;

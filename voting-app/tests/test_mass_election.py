@@ -82,8 +82,9 @@ class MassTestRunner:
 
     def generate_codes(self, election_id, count):
         self.client.post(f"/admin/election/{election_id}/codes", data={"count": str(count)})
-        with self.client.session_transaction() as sess:
-            return sess.get(f"codes_{election_id}", [])
+        with app.app_context():
+            return [r[0] for r in get_db().execute(
+                "SELECT plaintext FROM codes WHERE election_id=? ORDER BY id", (election_id,))]
 
     def set_participants(self, election_id, participants, paper_ballot_count=0):
         self.client.post(f"/admin/election/{election_id}/participants", data={
@@ -188,10 +189,12 @@ class MassTestRunner:
         self.check(dd["voting_open"] == True, "Voting is open")
 
         # Cast 80 digital votes with deterministic distribution
-        # Elder votes (each voter picks 3): heavy on first 3 candidates
+        # Elder votes (each voter picks 3): two clear winners, leaving one vacancy
         # Deacon votes (each voter picks 2): heavy on first 2
         elder_distribution = [
-            [elder_ids[0], elder_ids[1], elder_ids[2]],  # 30 voters
+            [elder_ids[0], elder_ids[1], elder_ids[3]],  # 10 voters
+            [elder_ids[0], elder_ids[1], elder_ids[4]],  # 10 voters
+            [elder_ids[0], elder_ids[1], elder_ids[5]],  # 10 voters
             [elder_ids[0], elder_ids[2], elder_ids[3]],  # 20 voters
             [elder_ids[1], elder_ids[2], elder_ids[4]],  # 15 voters
             [elder_ids[0], elder_ids[1], elder_ids[5]],  # 10 voters
@@ -205,7 +208,7 @@ class MassTestRunner:
         ]
 
         voter_idx = 0
-        for selections, count in zip(elder_distribution, [30, 20, 15, 10, 5]):
+        for selections, count in zip(elder_distribution, [10, 10, 10, 20, 15, 10, 5]):
             deacon_idx = min(voter_idx // 20, len(deacon_distribution) - 1)
             for _ in range(count):
                 d_sel = deacon_distribution[min(voter_idx // 20, len(deacon_distribution) - 1)]
@@ -220,7 +223,7 @@ class MassTestRunner:
         # Verify a used code is rejected
         resp = self.client.post("/vote", data={"code": codes[0]}, follow_redirects=True)
         self.check(b"already been registered" in resp.data, "Used code rejected")
-        self.check(b"Cast Your Vote" not in resp.data, "Used code not given a ballot")
+        self.check(b"Review ballot" not in resp.data, "Used code not given a ballot")
 
         # Close voting
         self.toggle_voting(1)
@@ -265,8 +268,7 @@ class MassTestRunner:
     def scenario_2_second_round(self, elder_ids, deacon_ids, codes):
         print("\n=== Scenario 2: Second Round ===")
 
-        # Carry forward bottom 3 elder candidates (assume top 3 were elected)
-        # We don't know exact counts but let's carry the bottom 3
+        # Carry forward three unelected candidates for the one vacancy.
         carry = elder_ids[3:6]  # Jansen, Mulder, Visser
         self.next_round(1, carry)
 
@@ -283,8 +285,7 @@ class MassTestRunner:
         elder_office = self.db_query_one("SELECT * FROM offices WHERE id = 1")
         self.check(elder_office["max_selections"] <= 3,
                    f"Elder max_selections = {elder_office['max_selections']} (should be <= 3)")
-        self.check(elder_office["max_selections"] > 0,
-                   f"Elder max_selections = {elder_office['max_selections']} (should be > 0)")
+        self.check(elder_office["max_selections"] == 1, "One elder vacancy remains")
 
         # Verify participants carried over
         from app import get_round_counts
@@ -306,13 +307,16 @@ class MassTestRunner:
             "SELECT id, name FROM candidates WHERE office_id = 1 AND active = 1 ORDER BY name")
         self.check(len(active) == 3, f"3 elder candidates active in round 2 (got {len(active)})")
 
-        # Use unused codes for round 2
+        # Use the rest of the slips, then generate fresh round-two codes.
         for i in range(70):
-            code_idx = 80 + i  # codes[80] through codes[99] + inject more
-            if code_idx < len(codes):
-                self.cast_vote(codes[code_idx], {
-                    1: [active[i % len(active)]["id"]]
-                }, confirm_partial=True)
+            if i < 20:
+                code = codes[80 + i]
+            else:
+                code = f"RUN{i:03d}"
+                self.inject_code(1, code)
+            self.cast_vote(code, {1: [active[i % len(active)]["id"]]})
+        count = self.db_query_one("SELECT count(*) AS n FROM votes WHERE round_number=2")
+        self.check(count["n"] == 70, "Recorded all 70 second-round ballots")
 
         self.toggle_voting(1)
         dd = self.get_display_data()
@@ -437,6 +441,7 @@ class MassTestRunner:
         self.create_election("Security Test", 1)
         self.add_office(1, "Elder", 1, ["Alpha", "Beta"])
         self.generate_codes(1, 10)
+        self.set_participants(1, 10)
         self.toggle_voting(1)
 
         # Invalid code
@@ -453,7 +458,7 @@ class MassTestRunner:
         self.cast_vote(code, {1: [1]}, confirm_partial=True)
         resp = self.client.post("/vote", data={"code": code}, follow_redirects=True)
         self.check(b"already been registered" in resp.data, "Used code rejected")
-        self.check(b"Cast Your Vote" not in resp.data, "Used code not given a ballot")
+        self.check(b"Review ballot" not in resp.data, "Used code not given a ballot")
 
         # Code when voting closed
         self.toggle_voting(1)  # close
@@ -514,7 +519,7 @@ class MassTestRunner:
         # Enter paper votes exceeding max (5 ballots * 2 selections = 10 max)
         resp = self.enter_paper_votes(1, {1: 5, 2: 4, 3: 3, 4: 2})
         # Total = 14, max = 10
-        self.check(b"Warning" in resp.data, "Paper vote over-count warning shown")
+        self.check(b"14 votes entered but max is 10" in resp.data, "Paper vote over-count blocked")
 
         print("  [Scenario 8 complete]")
 

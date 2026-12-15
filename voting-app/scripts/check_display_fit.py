@@ -25,6 +25,7 @@ Exit codes: 0 = all states fit, 1 = a state does not fit, 2 = port busy.
 Screenshots are written to display_fit_output/ for eyeballing either way.
 """
 
+import json
 import os
 import random
 import socket
@@ -173,6 +174,10 @@ def reset_full_slate():
 
 # (state_name, setup_callable, settle_seconds)
 STATES = [
+    ("welcome", lambda: (reset_full_slate(), set_state(
+        current_round=1, voting_open=0, show_results=0, display_phase=1)), 1),
+    ("final", lambda: (reset_full_slate(), set_state(
+        current_round=1, voting_open=0, show_results=0, display_phase=4)), 1),
     ("open_live_tally", lambda: (reset_full_slate(), set_state(
         current_round=1, voting_open=1, show_results=1, display_phase=3)), 3),
     ("closed_results", lambda: (reset_full_slate(), set_state(
@@ -197,7 +202,7 @@ STATES = [
 #    hangs below the fold in that situation, so only scrollHeight vs
 #    clientHeight inside the panel catches it.
 PANEL_SELECTORS = (".display-offices, .display-office, .display-instructions,"
-                   " .office-candidates, .candidate-list, .display-results")
+                   " .office-candidates, .candidate-list, .display-results, #welcome-fit, #final-fit")
 
 OVERFLOW_JS = """
 (panelSelectors) => {
@@ -251,28 +256,34 @@ def main():
     failures = []
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
-        for width, height in VIEWPORTS:
-            page = browser.new_page(viewport={"width": width,
-                                              "height": height})
-            for name, setup, settle in STATES:
-                setup()
-                page.goto(f"{BASE}/display")
-                time.sleep(settle)
-                shot = os.path.join(OUT, f"{name}_{width}x{height}.png")
-                page.screenshot(path=shot)
-                result = page.evaluate(OVERFLOW_JS, PANEL_SELECTORS)
-                ok = (result["pageOverflow"] <= 2
-                      and not result["clipped"]
-                      and not result["overhang"]
-                      and not result["innerClip"])
-                print(f"  {'OK  ' if ok else 'FAIL'} {name} at "
-                      f"{width}x{height}  overflow={result['pageOverflow']}"
-                      f" clipped={result['clipped']}"
-                      f" overhang={result['overhang']}"
-                      f" inner_clip={result['innerClip']}")
-                if not ok:
-                    failures.append(f"{name} at {width}x{height}")
-            page.close()
+        for layout in ("paper", "civic"):
+            settings = app_module.appearance.defaults()
+            settings["projector"]["skin"] = layout
+            with app.app_context():
+                app_module.set_setting("interface_skins", json.dumps(settings))
+            for width, height in VIEWPORTS:
+                page = browser.new_page(viewport={"width": width,
+                                                  "height": height})
+                for name, setup, settle in STATES:
+                    setup()
+                    page.goto(f"{BASE}/display")
+                    assert page.locator("html").get_attribute("data-layout") == layout
+                    time.sleep(settle)
+                    shot = os.path.join(OUT, f"{layout}_{name}_{width}x{height}.png")
+                    page.screenshot(path=shot)
+                    result = page.evaluate(OVERFLOW_JS, PANEL_SELECTORS)
+                    ok = (result["pageOverflow"] <= 2
+                          and not result["clipped"]
+                          and not result["overhang"]
+                          and not result["innerClip"])
+                    print(f"  {'OK  ' if ok else 'FAIL'} {name} at "
+                          f"{width}x{height}  overflow={result['pageOverflow']}"
+                          f" clipped={result['clipped']}"
+                          f" overhang={result['overhang']}"
+                          f" inner_clip={result['innerClip']}")
+                    if not ok:
+                        failures.append(f"{name} at {width}x{height}")
+                page.close()
         browser.close()
 
     print()

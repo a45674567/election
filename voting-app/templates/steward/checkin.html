@@ -131,7 +131,7 @@
         Connection lost &mdash; taps are not being saved. Check WiFi.
     </div>
     <div class="checkin-search">
-        <input type="search" id="search" placeholder="Type a few letters of the name&hellip;"
+        <input type="search" id="search" aria-label="Search members" placeholder="Search by name"
                autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
     </div>
     <p class="checkin-hint">Tap a brother as he arrives. Tap again to undo. Other stewards' taps appear automatically.</p>
@@ -141,7 +141,7 @@
                 data-id="{{ m.id }}"
                 data-search="{{ (m.last_name ~ ' ' ~ m.first_name)|lower }}">
             <span class="name">{{ m.last_name }}, {{ m.first_name }}</span>
-            <span class="tick">&#10003;</span>
+            <span class="tick">&#10003; Present</span><span class="check-in">Check in</span>
         </button>
         {% endfor %}
     </div>

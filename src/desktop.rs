@@ -2,8 +2,55 @@ use crate::server::Server;
 use eframe::egui::{self, Color32, RichText, ViewportCommand};
 use std::{path::PathBuf, time::Duration};
 
-const NAVY: Color32 = Color32::from_rgb(26, 51, 83);
-const GOLD: Color32 = Color32::from_rgb(232, 201, 106);
+use std::sync::RwLock;
+
+#[derive(Clone)]
+struct Skin {
+    paper: bool,
+    action: Color32,
+    network: String,
+    voting_url: String,
+}
+
+static SKIN: RwLock<Skin> = RwLock::new(Skin {
+    paper: false,
+    action: Color32::from_rgb(25, 73, 197),
+    network: String::new(),
+    voting_url: String::new(),
+});
+
+#[pyo3::pyfunction]
+pub fn desktop_skin(paper: bool, rgb: [u8; 3], network: String, voting_url: String) {
+    *SKIN.write().unwrap() = Skin {
+        paper,
+        network,
+        voting_url,
+        action: Color32::from_rgb(rgb[0], rgb[1], rgb[2]),
+    };
+}
+
+// Use a local serif where available. Keep egui's bundled faces as fallbacks.
+fn install_headline(ctx: &egui::Context) {
+    let path = if cfg!(target_os = "macos") {
+        "/System/Library/Fonts/Supplemental/Georgia.ttf".into()
+    } else if cfg!(windows) {
+        PathBuf::from(std::env::var_os("WINDIR").unwrap_or_default()).join("Fonts/georgia.ttf")
+    } else {
+        "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf".into()
+    };
+    if let Ok(data) = std::fs::read(path) {
+        let mut fonts = egui::FontDefinitions::default();
+        fonts
+            .font_data
+            .insert("serif".into(), egui::FontData::from_owned(data).into());
+        let mut family = fonts.families[&egui::FontFamily::Proportional].clone();
+        family.insert(0, "serif".into());
+        fonts
+            .families
+            .insert(egui::FontFamily::Name("paper".into()), family);
+        ctx.set_fonts(fonts);
+    }
+}
 
 struct Desktop {
     database: String,
@@ -39,39 +86,61 @@ impl eframe::App for Desktop {
             self.confirm = true;
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
         }
-        egui::TopBottomPanel::top("brand")
-            .frame(egui::Frame::new().fill(NAVY).inner_margin(22))
-            .show(ctx, |ui| {
-                ui.label(
-                    RichText::new("FRCA   /   OFFICE BEARERS")
-                        .size(12.)
-                        .strong()
-                        .color(GOLD),
-                );
-                ui.add_space(6.);
-                ui.label(
-                    RichText::new("Election server")
-                        .size(27.)
-                        .strong()
-                        .color(Color32::WHITE),
-                );
-            });
+        // Appearance can be updated from a separate browser.
+        ctx.request_repaint_after(Duration::from_secs(1));
+        let skin = SKIN.read().unwrap().clone();
+        let background = if skin.paper {
+            Color32::from_rgb(251, 250, 247)
+        } else {
+            Color32::WHITE
+        };
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(Color32::WHITE).inner_margin(22))
+            .frame(egui::Frame::new().fill(background).inner_margin(24))
             .show(ctx, |ui| {
-                ui.visuals_mut().override_text_color = Some(NAVY);
+                ui.visuals_mut().override_text_color = Some(Color32::from_rgb(26, 33, 43));
+                ui.visuals_mut().hyperlink_color = skin.action;
                 ui.style_mut()
                     .text_styles
                     .insert(egui::TextStyle::Body, egui::FontId::proportional(15.));
                 egui::ScrollArea::vertical().show(ui, |ui| {
-                    self.content(ui);
+                    ui.horizontal(|ui| {
+                        let (square, _) =
+                            ui.allocate_exact_size(egui::vec2(22., 22.), egui::Sense::hover());
+                        let painter = ui.painter();
+                        painter.rect_filled(square, 2., skin.action);
+                        let tick = egui::Stroke::new(
+                            2_f32,
+                            if skin.paper {
+                                Color32::from_rgb(232, 201, 106)
+                            } else {
+                                Color32::WHITE
+                            },
+                        );
+                        let centre = square.center();
+                        let joint = centre + egui::vec2(-2., 4.);
+                        painter.line_segment([centre + egui::vec2(-6., 0.), joint], tick);
+                        painter.line_segment([joint, centre + egui::vec2(6., -5.)], tick);
+                        ui.label(RichText::new("FRCA Election").size(18.));
+                    });
+                    ui.separator();
+                    ui.add_space(12.);
+                    let mut title = RichText::new("Election server")
+                        .size(32.)
+                        .color(skin.action);
+                    let family = egui::FontFamily::Name("paper".into());
+                    if skin.paper && ui.fonts(|fonts| fonts.families().contains(&family)) {
+                        title = title.family(family);
+                    }
+                    ui.label(title);
+                    ui.add_space(8.);
+                    self.content(ui, &skin);
                 });
             });
     }
 }
 
 impl Desktop {
-    fn content(&mut self, ui: &mut egui::Ui) {
+    fn content(&mut self, ui: &mut egui::Ui, skin: &Skin) {
         if let Some(error) = &self.error {
             ui.heading("Unable to start");
             ui.add_space(10.);
@@ -83,20 +152,34 @@ impl Desktop {
             ui.painter()
                 .circle_filled(rect.center(), 5., Color32::from_rgb(32, 142, 95));
             ui.label(RichText::new("Running").strong().size(18.));
-            ui.label(format!("  127.0.0.1:{}", self.port));
+            ui.label(format!("Local port {}", self.port));
         });
+        ui.add_space(8.);
+        ui.label(format!("WiFi   {}", skin.network));
+        ui.label(format!("Voting address   {}", skin.voting_url));
         ui.add_space(8.);
         ui.label("Keep this window open while phones and the projector are connected.");
         ui.add_space(16.);
         ui.horizontal_wrapped(|ui| {
             for (name, path) in [
-                ("Admin panel", "/admin"),
+                ("Open admin", "/admin"),
                 ("Projector", "/display"),
                 ("Voter page", "/"),
             ] {
-                let button = egui::Button::new(RichText::new(name).color(Color32::WHITE).size(15.))
-                    .fill(NAVY);
-                if ui.add_sized([125., 38.], button).clicked() {
+                let primary = path == "/admin";
+                let button = egui::Button::new(
+                    RichText::new(name)
+                        .color(if primary { Color32::WHITE } else { skin.action })
+                        .size(15.),
+                )
+                .fill(if primary {
+                    skin.action
+                } else {
+                    Color32::TRANSPARENT
+                })
+                .stroke(egui::Stroke::new(1_f32, skin.action))
+                .corner_radius(if skin.paper { 2. } else { 6. });
+                if ui.add_sized([132., 48.], button).clicked() {
                     self.open(path);
                 }
             }
@@ -111,6 +194,9 @@ impl Desktop {
         }
         if ui.link("Check the voting network").clicked() {
             self.open("/admin/network-check");
+        }
+        if ui.link("Appearance").clicked() {
+            self.open("/admin/appearance");
         }
         ui.add_space(14.);
         ui.separator();
@@ -151,7 +237,7 @@ pub fn show(server: &Result<Server, String>, smoke: Option<PathBuf>) -> Result<(
     };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([502., 500.])
+            .with_inner_size([520., 640.])
             .with_min_inner_size([360., 360.]),
         ..Default::default()
     };
@@ -159,6 +245,7 @@ pub fn show(server: &Result<Server, String>, smoke: Option<PathBuf>) -> Result<(
         "FRCA Election",
         options,
         Box::new(move |cc| {
+            install_headline(&cc.egui_ctx);
             cc.egui_ctx.set_visuals(egui::Visuals::light());
             if desktop.error.is_none() && desktop.smoke.is_none() {
                 desktop.open("/admin");

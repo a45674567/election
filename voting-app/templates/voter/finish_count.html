@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block content %}
+<main class="container">
+    <h1>Finish counting?</h1>
+    <p>You won’t be able to adjust these totals after you finish.</p>
+    <form method="post" action="{{ url_for('record_count', session_id=session_id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="confirm" value="1">
+        <button class="btn btn-primary" name="finish" value="1">Finish counting</button>
+        <a class="btn btn-outline" href="{{ url_for('count_helper_page', session_id=session_id) }}">Keep counting</a>
+    </form>
+</main>
+{% endblock %}

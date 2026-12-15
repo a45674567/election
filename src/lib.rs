@@ -6,10 +6,12 @@ use pyo3::prelude::*;
 #[pymodule]
 pub fn frca_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(run, m)?)?;
+    m.add_function(wrap_pyfunction!(desktop::desktop_skin, m)?)?;
     m.add_function(wrap_pyfunction!(rules::next_slate, m)?)?;
     m.add("CODE_CHARS", ballots::CODE_CHARS)?;
     m.add("CODE_LENGTH", ballots::CODE_LENGTH)?;
     m.add_function(wrap_pyfunction!(ballots::hash_code, m)?)?;
+    m.add_function(wrap_pyfunction!(ballots::tally_checksum, m)?)?;
     m.add_function(wrap_pyfunction!(ballots::generate_codes, m)?)?;
     m.add_function(wrap_pyfunction!(ballots::validate, m)?)?;
     m.add_function(wrap_pyfunction!(ballots::submit, m)?)?;

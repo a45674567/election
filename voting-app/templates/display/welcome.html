@@ -147,12 +147,14 @@
         if (window.innerWidth <= 720) { fit.style.zoom = '1'; return; }
         fit.style.zoom = '1';
         requestAnimationFrame(function() {
-            var available = main.clientHeight;
+            var available = main.clientHeight - 32;
             var natural = fit.offsetHeight;
             if (natural < 1 || available < 1) return;
-            // Cap 1.6x; never shrink below 1 (round-1 content is already large).
+            // Allow shorter screens to fit all instructions.
             var scale = (available * 0.95) / natural;
-            scale = Math.max(1, Math.min(1.6, scale));
+            // Zooming in can rewrap a line and push the first and last
+            // lines outside the centred panel. Bound both dimensions.
+            scale = Math.min(1.6, scale, (main.clientWidth - 56) / fit.offsetWidth);
             fit.style.zoom = scale.toFixed(3);
         });
     }

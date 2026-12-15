@@ -53,7 +53,7 @@ You may leave it blank if you wish — a partial or blank ballot remains valid t
 
 ### Step 4: Check and confirm
 
-Tap **Cast Your Vote**. A check screen shows the selection you made. Tap **Confirm — Cast My Vote** if it is right, or **Change My Selection** to go back.
+Tap **Review ballot** to check your choices. Tap **Cast now** if they are right, or **Change selection** to go back. If you do nothing, your ballot counts automatically at the time shown or when voting closes, even if you close the page.
 
 Once cast, you will see a confirmation screen:
 

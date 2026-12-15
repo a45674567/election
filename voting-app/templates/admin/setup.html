@@ -8,6 +8,7 @@
 </div>
 
 <div class="container">
+    <a href="{{ url_for('admin_appearance') }}">Appearance and interface skins</a>
     <form method="POST" style="margin-top: 16px;">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
@@ -99,7 +100,7 @@
             <p style="font-size: 14px; color: #666; margin-top: 4px;">
                 After choosing candidates, voters see a "check your selection"
                 screen. If they do nothing, the vote is cast automatically after
-                this many seconds — so a forgotten phone still counts.
+                this many seconds plus two seconds for delivery. The review shows the server’s deadline. Closing the round casts all pending ballots immediately.
             </p>
         </div>
 

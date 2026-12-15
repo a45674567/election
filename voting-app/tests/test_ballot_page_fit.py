@@ -74,10 +74,14 @@ SHORT_NAMES = _office_data(SHORT_ELDER_NAMES, SHORT_DEACON_NAMES)
     ("long", LONG_NAMES),
     ("short", SHORT_NAMES),
 ])
+@pytest.mark.parametrize("layout", ["civic", "paper"])
 @pytest.mark.parametrize("round_number", [1, 2])
 def test_six_ballots_per_a4_at_demo_maximum(name_style, office_data,
-                                            round_number):
+                                            round_number, layout, monkeypatch):
     """30 ballots at the demo maximum must fit on 5 A4 sheets."""
+    import appearance
+    skin = appearance.resolve(appearance.defaults(), "admin" if layout == "civic" else "print")
+    monkeypatch.setattr("pdf_generators.print_skin", lambda: skin)
     buf = generate_paper_ballot_pdf(
         election_name="Office Bearer Election 2026",
         round_number=round_number,

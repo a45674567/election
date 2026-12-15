@@ -78,7 +78,7 @@ class TestReviewScreen:
         assert "Candidate A" in body and "Candidate B" in body
         assert "Candidate C" not in body.split("Check your selection")[1].split("<form")[0]
         assert "cast automatically" in body
-        assert "Change My Selection" in body
+        assert "Change selection" in body
         # Nothing recorded yet, code not burned
         assert _votes_count() == 0
         with app.app_context():
@@ -109,7 +109,7 @@ class TestReviewScreen:
             "/submit", data={"office_1": "1", "change": "1"})
         assert resp.status_code == 200
         body = resp.data.decode()
-        assert "Cast Your Vote" in body  # back on the ballot
+        assert "Review ballot" in body  # back on the ballot
         assert 'value="1"\n                       checked' in body or "checked" in body
         assert _votes_count() == 0
 
@@ -125,12 +125,13 @@ class TestReviewScreen:
         assert "Check your selection" in body
         assert "No selection (blank)" in body
 
-    def test_review_embeds_countdown_seconds(self, voting_client):
+    def test_review_redirect_includes_grace_period(self, voting_client):
         with app.app_context():
             set_setting("vote_confirm_seconds", "12")
         resp = voting_client.post("/submit", data={"office_1": "1"})
         body = resp.data.decode()
-        assert "var secs = 12" in body
+        assert 'content="14;url=/review-status"' in body
+        assert "<script" not in body
 
     def test_over_selection_still_blocked(self, voting_client):
         resp = voting_client.post(
@@ -242,7 +243,7 @@ class TestProvisionalBallots:
         assert _votes_count() == 2  # not 4
 
     def test_close_round_casts_pending_provisionals(self, voting_client):
-        # Future deadline — voter pressed Cast Your Vote moments before the
+        # Future deadline — voter pressed Review ballot moments before the
         # chairman closes the round. The ballot must still count.
         voting_client.post("/submit", data={"office_1": ["1", "2"]})
         assert _votes_count() == 0

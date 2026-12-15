@@ -1,7 +1,7 @@
 {% extends "admin/_step_base.html" %}
 {% block title %}Minutes &amp; archive - {{ sidebar_state.election.name }}{% endblock %}
 {% block step_tag %}Minutes &amp; archive{% endblock %}
-{% block step_heading %}Download the minutes and archive the database{% endblock %}
+{% block step_heading %}Minutes &amp; archive{% endblock %}
 {% block step_content %}
 
 <div class="card">
@@ -16,9 +16,25 @@
 </div>
 
 <div class="card">
+    <div class="card-header">Reports and printing</div>
+    {% for endpoint, label, format in [
+        ('admin_results_pdf', 'Election results', 'PDF'),
+        ('admin_secretary_report_pdf', 'Secretary’s report', 'PDF'),
+        ('admin_printer_pack_zip', 'Printer pack', 'ZIP')
+    ] %}
+    <a class="report-link" href="{{ url_for(endpoint, election_id=sidebar_state.election.id) }}">{{ label }} <span>{{ format }} ↓</span></a>
+    {% endfor %}
+</div>
+<div class="card">
+    {% if checksum %}
+    <div class="card-header">Check the tally</div>
+    <a class="report-link" href="{{ url_for('admin_tally_export', election_id=election.id, checksum=checksum) }}">Aggregate tally <span>JSON ↓</span></a>
+    <p>Record this SHA-256 checksum separately. Compare it with the downloaded file’s checksum to detect later changes. It cannot certify that the votes were counted correctly.</p>
+    <code style="display:block;overflow-wrap:anywhere;margin:1em 0">{{ checksum }}</code>
+    {% endif %}
     <div class="card-header">Archive the database</div>
     <p style="font-size: 14px; color: #555; margin-bottom: 12px;">
-        Copy the database file at <code>data/frca_election.db</code> to a safe
+        After closing the server, copy the database shown in the desktop window to a safe
         location for the congregation's records (e.g. a USB stick or the
         secretary's encrypted folder). You can do this at any time after the
         election concludes.

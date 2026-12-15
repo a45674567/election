@@ -44,11 +44,12 @@ from pdf_generators import (
     generate_attendance_register_pdf, generate_printer_pack_zip,
     attendance_register_sheet_count,
     generate_minutes_docx,
-    NAVY, GOLD, _generate_qr_image,
+    _generate_qr_image,
 )
 from demo_names import generate_demo_names, load_member_names_from_external
 import sms_gateway
 import network_check
+import appearance
 from app_paths import resolve_data_dir, resolve_bundle_dir
 from version import __version__
 from upgrade_backup import backup_before_upgrade
@@ -1291,7 +1292,11 @@ def admin_step_minutes(election_id):
     if not election:
         abort(404)
     sidebar_state = compute_sidebar_state(election_id)
-    return render_template("admin/step_minutes.html", election=election, sidebar_state=sidebar_state)
+    checksum = None
+    if not election["voting_open"] and election["display_phase"] >= 3:
+        _, checksum = _tally_export(election_id)
+    return render_template("admin/step_minutes.html", election=election,
+                           sidebar_state=sidebar_state, checksum=checksum)
 
 
 @app.route("/admin/election/<int:election_id>/round/<int:round_number>/results",
@@ -1509,9 +1514,49 @@ def no_cache(response):
 # Template context
 # ---------------------------------------------------------------------------
 
+def current_skins():
+    if "skins" not in g:
+        g.skins = appearance.load(get_setting("interface_skins"))
+    return g.skins
+
+
+def apply_desktop_skin(settings):
+    skin = appearance.resolve(settings, "desktop")
+    frca_native.desktop_skin(skin["layout"] == "paper", bytes.fromhex(skin["color"][1:]),
+                             get_setting("wifi_ssid", "ChurchVote"),
+                             get_setting("voting_base_url", "http://10.0.0.2"))
+
+
+@app.route("/admin/appearance", methods=["GET", "POST"])
+@admin_required
+def admin_appearance():
+    settings = current_skins()
+    if request.method == "POST":
+        settings = appearance.from_form(request.form, settings)
+        try:
+            appearance.validate(settings)
+        except ValueError as error:
+            flash(str(error), "error")
+        else:
+            set_setting("interface_skins", json.dumps(settings))
+            apply_desktop_skin(settings)
+            flash("Appearance saved.", "success")
+            return redirect(url_for("admin_appearance"))
+    return render_template("admin/appearance.html", settings=settings,
+                           interfaces=appearance.INTERFACES, skins=appearance.SKINS)
+
+
+@app.before_request
+def select_print_skin():
+    if request.path.startswith("/admin/") and request.endpoint:
+        g.print_skin = appearance.resolve(current_skins(), "print")
+
+
 @app.after_request
 def add_no_cache_headers(response):
     """Add no-cache headers to all responses."""
+    if appearance.surface() in ("voter", "counter") and response.mimetype == "text/html":
+        response.headers["Content-Security-Policy"] = "script-src 'none'; object-src 'none'; base-uri 'none'"
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     response.headers["Pragma"] = "no-cache"
     response.headers["Expires"] = "0"
@@ -1520,7 +1565,10 @@ def add_no_cache_headers(response):
 
 @app.context_processor
 def inject_globals():
+    surface = appearance.surface()
     return {
+        "surface": surface,
+        "skin": appearance.resolve(current_skins(), "counter" if request.endpoint == "admin_count_dashboard" else surface),
         "now": datetime.now(),
         "congregation_name": get_setting("congregation_name", "Free Reformed Church"),
         "congregation_short": get_setting("congregation_short", "FRC"),
@@ -1624,6 +1672,7 @@ def admin_setup():
         if password_to_save is not None:
             set_setting("admin_password", password_to_save)
         set_setting("setup_complete", "1")
+        apply_desktop_skin(current_skins())
 
         flash(
             "Settings saved." if setup_complete else "Setup complete. Welcome.",
@@ -3514,6 +3563,8 @@ def voter_enter_code(prefill_code=None):
                 log_voter_audit(eid, code, "rejected_already_used",
                                 "QR scan code already burned", round_number=rnd)
             else:
+                session.pop("provisional_pending", None)
+                session["ballot_key"] = secrets.token_urlsafe(16)
                 session["code_hash"] = code_h
                 session["election_id"] = election["id"]
                 session["used_code"] = code
@@ -3525,6 +3576,9 @@ def voter_enter_code(prefill_code=None):
 
         # Validation failed - fall through to enter_code page (no prefill)
         prefill_code = None
+
+    if session.get("provisional_pending"):
+        return redirect(url_for("review_status"))
 
     # / mirrors the projector's display state for any phone that lands
     # here. The wait/code-entry page (enter_code.html) is reserved for
@@ -3539,6 +3593,7 @@ def voter_enter_code(prefill_code=None):
     voted_in_active = bool(
         active_election
         and used_code
+        and not session.get("code_hash")
         and sess_election_id == active_election["id"]
         and sess_voted_round == active_election["current_round"]
     )
@@ -3555,6 +3610,7 @@ def voter_enter_code(prefill_code=None):
         session.pop("election_id", None)
         session.pop("used_code", None)
         session.pop("voted_round", None)
+        session.pop("provisional_pending", None)
         used_code = None
 
     if active_election:
@@ -3635,6 +3691,8 @@ def voter_validate_code():
                         "Form submit code already burned", round_number=rnd)
         return redirect(url_for("voter_enter_code"))
 
+    session.pop("provisional_pending", None)
+    session["ballot_key"] = secrets.token_urlsafe(16)
     session["code_hash"] = code_h
     session["election_id"] = election["id"]
     session["used_code"] = code
@@ -3663,12 +3721,16 @@ def voter_ballot():
         (election_id,)
     ).fetchone()
 
+    if _review_recorded(db):
+        return redirect(url_for("voter_confirmation"))
     if not election:
         session.pop("code_hash", None)
         session.pop("election_id", None)
         flash("Voting is no longer open.", "error")
         return redirect(url_for("voter_enter_code"))
 
+    if election["current_round"] != session.get("voted_round"):
+        return redirect(url_for("next_voter"))
     # Double check code is still valid.
     # Demo pre-burned codes are already used=1, so skip that constraint.
     if session.get("demo_pre_burned"):
@@ -3690,8 +3752,10 @@ def voter_ballot():
     # Back on the ballot (e.g. browser Back from the review screen): cancel
     # any pending provisional ballot so the sweep can't cast superseded
     # selections while the voter is re-picking.
-    db.execute("DELETE FROM provisional_ballots WHERE code_hash = ?", (code_h,))
-    db.commit()
+    with db:
+        db.execute("DELETE FROM provisional_ballots WHERE code_hash = ?", (code_h,))
+        if _review_recorded(db):
+            return redirect(url_for("voter_confirmation"))
     session.pop("provisional_pending", None)
 
     offices = db.execute(
@@ -3732,6 +3796,11 @@ def sweep_provisional_ballots(closing=None):
 
 @app.route("/submit", methods=["POST"])
 def voter_submit():
+    # Prevent a stale tab submitting the previous voter's form after handover.
+    # Legacy form clients do not send a key.
+    if "ballot_key" in request.form and request.form["ballot_key"] != session.get("ballot_key"):
+        flash("That ballot is no longer current. Please open your own ballot.", "error")
+        return redirect(url_for("voter_enter_code"))
     code_h = session.get("code_hash")
     election_id = session.get("election_id")
 
@@ -3744,6 +3813,8 @@ def voter_submit():
         (election_id,)
     ).fetchone()
 
+    if _review_recorded(db):
+        return redirect(url_for("voter_confirmation"))
     if not election:
         session.pop("code_hash", None)
         session.pop("election_id", None)
@@ -3771,8 +3842,10 @@ def voter_submit():
     # "Change My Selection" from the review screen: cancel the provisional
     # ballot and go back to the ballot with the choices still ticked.
     if request.form.get("change"):
-        db.execute("DELETE FROM provisional_ballots WHERE code_hash = ?", (code_h,))
-        db.commit()
+        with db:
+            db.execute("DELETE FROM provisional_ballots WHERE code_hash = ?", (code_h,))
+            if _review_recorded(db):
+                return redirect(url_for("voter_confirmation"))
         session.pop("provisional_pending", None)
         office_candidates = []
         for office in offices:
@@ -3792,36 +3865,18 @@ def voter_submit():
 
     # First submit: show the review screen instead of casting straight away.
     # The voter checks his selection, can go back and change it, and the
-    # screen auto-confirms after a short countdown in case he walks off.
+    # server casts after the review deadline even if the phone sleeps.
     if not confirmed:
-        selected_set = set(selected_candidates)
-        review = []
-        for office in offices:
-            candidates = db.execute(
-                "SELECT * FROM candidates WHERE office_id = ? AND active = 1 ORDER BY surname_sort_key(name)",
-                (office["id"],)
-            ).fetchall()
-            chosen = [c for c in candidates if c["id"] in selected_set]
-            if candidates:
-                review.append({
-                    "office": office,
-                    "names": [c["name"] for c in chosen],
-                    "ids": [c["id"] for c in chosen],
-                })
-        warning_msg = None
-        if under_selected:
-            warning_msg = ("You have not used all your votes. "
-                           + ". ".join(under_selected) + ".")
-
-        # Store the selections as a provisional ballot. If the phone goes
-        # quiet on the review screen (locked, pocketed, battery dead), the
-        # server-side sweep casts it shortly after the on-screen countdown
-        # would have — the count can never stall waiting for this voter.
+        # Show the actual SQLite deadline, including the transport grace period.
         confirm_seconds = get_vote_confirm_seconds()
         try:
             with db:
                 saved = frca_native.submit(db, election_id, election["current_round"],
                                            code_h, selected_candidates, confirm_seconds)
+                if saved:
+                    deadline = db.execute(
+                        "SELECT time(cast_deadline) FROM provisional_ballots WHERE code_hash=?",
+                        (code_h,)).fetchone()[0]
         except ValueError as error:
             flash(str(error), "error")
             return redirect(url_for("voter_enter_code"))
@@ -3830,14 +3885,8 @@ def voter_submit():
             return redirect(url_for("voter_enter_code"))
         session["provisional_pending"] = True
 
-        resp = make_response(render_template(
-            "voter/confirm_review.html",
-            election=election,
-            review=review,
-            warning_message=warning_msg,
-            confirm_seconds=confirm_seconds,
-        ))
-        return no_cache(resp)
+        return _render_review(db, election, offices, selected_candidates, under_selected,
+                              confirm_seconds + 2, deadline)
 
     code_for_log = session.get("used_code")
     had_pending = session.pop("provisional_pending", False)
@@ -3894,8 +3943,91 @@ def voter_submit():
     return redirect(url_for("voter_confirmation"))
 
 
+def _render_review(db, election, offices, selected_candidates, under_selected, seconds, deadline):
+    selected_set = set(selected_candidates)
+    review = []
+    for office in offices:
+        candidates = db.execute(
+            "SELECT * FROM candidates WHERE office_id = ? AND active = 1 ORDER BY surname_sort_key(name)",
+            (office["id"],)
+        ).fetchall()
+        chosen = [c for c in candidates if c["id"] in selected_set]
+        if candidates:
+            review.append({
+                "office": office,
+                "names": [c["name"] for c in chosen],
+                "ids": [c["id"] for c in chosen],
+            })
+    warning_msg = None
+    if under_selected:
+        warning_msg = ("You have not used all your votes. "
+                       + ". ".join(under_selected) + ".")
+
+    if not selected_candidates:
+        warning_msg = "Your entire ballot is blank. No candidates will receive a vote."
+
+    return render_template("voter/confirm_review.html", election=election, review=review,
+                           warning_message=warning_msg, review_seconds=seconds, deadline=deadline)
+
+
+def _has_receipt(db):
+    code = session.get("used_code")
+    return bool(code and db.execute(
+        "SELECT 1 FROM codes WHERE code_hash=? AND election_id=? AND used=1",
+        (hash_code(code), session.get("election_id"))).fetchone())
+
+
+def _review_recorded(db):
+    if not session.get("provisional_pending"):
+        return False
+    used = db.execute("SELECT 1 FROM codes WHERE code_hash=? AND election_id=? AND used=1",
+                      (session.get("code_hash"), session.get("election_id"))).fetchone()
+    if used:
+        session.pop("code_hash", None)
+        session.pop("provisional_pending", None)
+    return bool(used)
+
+
+@app.get("/review-status")
+def review_status():
+    if not session.get("provisional_pending"):
+        return redirect(url_for("voter_enter_code"))
+    sweep_provisional_ballots()
+    db = get_db()
+    if _review_recorded(db):
+        return redirect(url_for("voter_confirmation"))
+    # An early status check must not reset the deadline or strand the
+    # voter on a waiting page without a way to change their selection.
+    pending = db.execute(
+        """SELECT *, time(cast_deadline) AS deadline,
+           strftime('%s',cast_deadline) - strftime('%s','now','localtime') AS remaining
+           FROM provisional_ballots WHERE code_hash=? AND election_id=? AND round_number=?""",
+        (session.get("code_hash"), session.get("election_id"), session.get("voted_round"))).fetchone()
+    if not pending:
+        if _review_recorded(db):
+            return redirect(url_for("voter_confirmation"))
+        session.pop("provisional_pending", None)
+        return redirect(url_for("voter_enter_code"))
+    election = db.execute("SELECT * FROM elections WHERE id=?", (pending["election_id"],)).fetchone()
+    offices = db.execute("SELECT * FROM offices WHERE election_id=? ORDER BY sort_order",
+                         (election["id"],)).fetchall()
+    selected = json.loads(pending["selections"])
+    choices = {}
+    for cid in selected:
+        office = db.execute("SELECT office_id FROM candidates WHERE id=?", (cid,)).fetchone()
+        if office:
+            choices.setdefault(office[0], []).append(cid)
+    _, warnings = frca_native.validate(db, election["id"], choices)
+    return _render_review(db, election, offices, selected, warnings,
+                          max(1, pending["remaining"]), pending["deadline"])
+
+
 @app.route("/confirmation")
 def voter_confirmation():
+    if not _has_receipt(get_db()):
+        return redirect(url_for("review_status" if session.get("provisional_pending")
+                                else "voter_enter_code"))
+    _review_recorded(get_db())
     # Keep used_code in session so the paper-count assist button can read it.
     # The code is already burned, so this is not sensitive.
     used_code = session.get("used_code")
@@ -3904,7 +4036,8 @@ def voter_confirmation():
     if used_code and election_id:
         db = get_db()
         election = db.execute("SELECT * FROM elections WHERE id = ?", (election_id,)).fetchone()
-        if election and _paper_count_active_for_round(db, election):
+        if (election and session.get("voted_round") == election["current_round"]
+                and _paper_count_active_for_round(db, election)):
             show_assist = True
     resp = make_response(render_template(
         "voter/confirmation.html",
@@ -3925,6 +4058,10 @@ def next_voter():
     session.pop("election_id", None)
     session.pop("used_code", None)
     session.pop("voted_round", None)
+    session.pop("provisional_pending", None)
+    session.pop("ballot_key", None)
+    session.pop("demo_pre_burned", None)
+    session.pop("_clear_stale_flashes", None)
     return redirect(url_for("voter_enter_code"))
 
 
@@ -3986,7 +4123,7 @@ def _get_or_create_count_session(db, election_id, round_no):
 PAPER_COUNT_MAX_HELPERS = 20
 
 
-def _paper_count_active_for_round(db, election):
+def _paper_count_active_for_round(db, election, check_session=True):
     """True if paper count is enabled, the chairman has not yet advanced
     to Final Results (phase 4), the round is in a count-ready state
     (either voting is closed, or voting is still open but all expected
@@ -4007,6 +4144,8 @@ def _paper_count_active_for_round(db, election):
         total_ballots = (paper or 0) + (digital or 0)
         if not (participants > 0 and total_ballots >= participants):
             return False
+    if not check_session:
+        return True
     sess = db.execute(
         "SELECT id, status FROM count_sessions WHERE election_id = ? AND round_no = ?",
         (election["id"], election["current_round"])
@@ -4024,6 +4163,27 @@ def _paper_count_active_for_round(db, election):
     return True
 
 
+def _check_counter(db, election, round_no):
+    if (not election or session.get("election_id") != election["id"]
+            or session.get("voted_round") != round_no or election["current_round"] != round_no
+            or not _has_receipt(db) or not _paper_count_active_for_round(db, election, False)):
+        abort(403)
+
+
+@app.before_request
+def authorise_counter():
+    if request.endpoint not in {"count_helper_page", "count_tap", "count_done",
+                                "count_heartbeat", "record_count"}:
+        return
+    db = get_db()
+    sid = request.view_args["session_id"]
+    sess = db.execute("SELECT * FROM count_sessions WHERE id=?", (sid,)).fetchone()
+    if not sess:
+        abort(404)
+    election = db.execute("SELECT * FROM elections WHERE id=?", (sess["election_id"],)).fetchone()
+    _check_counter(db, election, sess["round_no"])
+
+
 @app.route("/count/join", methods=["POST"])
 def count_join():
     code = session.get("used_code")
@@ -4037,6 +4197,7 @@ def count_join():
     if not election["paper_count_enabled"]:
         return ("Paper count not enabled", 400)
 
+    _check_counter(db, election, election["current_round"])
     sess = _get_or_create_count_session(db, election_id, election["current_round"])
     if sess["status"] != "active":
         return ("Session is not active", 400)
@@ -4092,7 +4253,7 @@ def count_helper_page(session_id):
     candidates_by_office = {}
     for office in offices:
         candidates_by_office[office["id"]] = db.execute(
-            "SELECT * FROM candidates WHERE office_id = ? ORDER BY surname_sort_key(name)",
+            "SELECT * FROM candidates WHERE office_id = ? AND active=1 ORDER BY surname_sort_key(name)",
             (office["id"],)
         ).fetchall()
     return render_template(
@@ -4101,7 +4262,10 @@ def count_helper_page(session_id):
         helper=helper,
         sess=sess,
         offices=offices,
-        candidates_by_office=candidates_by_office
+        candidates_by_office=candidates_by_office,
+        counts=dict(db.execute(
+            "SELECT candidate_id, count FROM count_session_tallies WHERE session_id=? AND helper_id=?",
+            (session_id, dict(helper).get("id"))).fetchall())
     )
 
 
@@ -4119,19 +4283,59 @@ def _resolve_helper(db, session_id, voter_code):
     return sess, helper
 
 
+@app.post("/count/<int:session_id>/record")
+def record_count(session_id):
+    """CSRF-protected form transport. Redirect so refreshing cannot repeat a tap."""
+    if request.form.get("finish"):
+        sess, helper = _resolve_helper(get_db(), session_id, session["used_code"])
+        if not helper or helper["marked_done_at"] or sess["status"] != "active":
+            return redirect(url_for("count_helper_page", session_id=session_id), 303)
+        if not request.form.get("confirm"):
+            return render_template("voter/finish_count.html", session_id=session_id)
+        response = make_response(count_done(session_id))
+    else:
+        response = make_response(_count_tap(session_id, request.form))
+    if response.status_code != 200:
+        return response
+    return redirect(url_for("count_helper_page", session_id=session_id,
+                            _anchor="row-" + request.form.get("candidate_id", "")), 303)
+
+
 @app.route("/count/<int:session_id>/tap", methods=["POST"])
 @csrf.exempt
 def count_tap(session_id):
+    return _count_tap(session_id, request.get_json(silent=True) or {})
+
+
+def _count_tap(session_id, body):
     code = session.get("used_code")
     if not code:
         return ("Not eligible", 403)
     db = get_db()
+    db.execute("BEGIN IMMEDIATE")
     sess, helper = _resolve_helper(db, session_id, code)
     if sess is None:
         return ("Session not found", 404)
     if sess["status"] != "active":
         return ("Session not active", 403)
-    if helper is None:
+    try:
+        candidate_id = int(body.get("candidate_id"))
+        delta = int(body.get("delta"))
+    except (TypeError, ValueError):
+        return ("Bad payload", 400)
+    if delta not in (1, -1):
+        return ("Bad delta", 400)
+
+    cand = db.execute(
+        "SELECT c.id FROM candidates c JOIN offices o ON c.office_id = o.id "
+        "WHERE c.id = ? AND c.active=1 AND o.election_id = ?",
+        (candidate_id, sess["election_id"])
+    ).fetchone()
+    if not cand:
+        return ("Bad candidate", 400)
+
+    joining = helper is None
+    if joining:
         # Lazy creation on first tap; the cap is enforced here.
         helper_count = db.execute(
             "SELECT COUNT(*) AS cnt FROM count_session_helpers "
@@ -4147,35 +4351,12 @@ def count_tap(session_id):
             "VALUES (?, ?, ?, ?, ?)",
             (session_id, code, _short_id_from_code(code), now, now)
         )
-        db.commit()
-        log_voter_audit(
-            sess["election_id"], code, "paper_count_helper_joined",
-            detail=_short_id_from_code(code),
-            round_number=sess["round_no"]
-        )
         helper = db.execute(
             "SELECT * FROM count_session_helpers WHERE session_id = ? AND voter_code = ?",
             (session_id, code)
         ).fetchone()
     if helper["marked_done_at"]:
         return ("Helper already marked done", 403)
-
-    body = request.get_json(silent=True) or {}
-    try:
-        candidate_id = int(body.get("candidate_id"))
-        delta = int(body.get("delta"))
-    except (TypeError, ValueError):
-        return ("Bad payload", 400)
-    if delta not in (1, -1):
-        return ("Bad delta", 400)
-
-    cand = db.execute(
-        "SELECT c.id FROM candidates c JOIN offices o ON c.office_id = o.id "
-        "WHERE c.id = ? AND o.election_id = ?",
-        (candidate_id, sess["election_id"])
-    ).fetchone()
-    if not cand:
-        return ("Bad candidate", 400)
 
     db.execute(
         "INSERT OR IGNORE INTO count_session_tallies (session_id, helper_id, candidate_id, count) "
@@ -4204,6 +4385,12 @@ def count_tap(session_id):
         (_now_iso(), helper["id"])
     )
     db.commit()
+    if joining:
+        log_voter_audit(
+            sess["election_id"], code, "paper_count_helper_joined",
+            detail=_short_id_from_code(code),
+            round_number=sess["round_no"]
+        )
     return jsonify({"count": new_count})
 
 
@@ -5077,6 +5264,15 @@ def api_display_data():
             complete = False
     data["election_complete"] = complete
 
+    # Until reveal, projector polling only needs slate names, never tallies.
+    if not election["show_results"] and not session.get("admin") and "results" in data:
+        data["results"] = [
+            {"office_name": office["office_name"],
+             "candidates": [{"name": c["name"]} for c in office["candidates"]]}
+            for office in data["results"]
+        ]
+        data.pop("valid_votes_cast", None)
+        data.pop("election_complete", None)
     return jsonify(data)
 
 
@@ -5327,23 +5523,35 @@ def admin_results_pdf(election_id):
     if not election:
         abort(404)
 
+    rounds_data = _result_rounds(db, election)
+    buf = generate_results_pdf(
+        election_name=election["name"],
+        rounds_data=rounds_data,
+    )
+    return send_file(
+        buf,
+        mimetype="application/pdf",
+        as_attachment=True,
+        download_name=f"election_results_{election['name'].replace(' ', '_')}.pdf"
+    )
+
+
+def _result_rounds(db, election):
+    election_id = election["id"]
     # Build rounds_data structure for the shared PDF generator
     rounds_data = []
     for round_num in range(1, election["current_round"] + 1):
-        used_codes = db.execute(
-            "SELECT COUNT(*) FROM codes WHERE election_id = ? AND used = 1",
-            (election_id,)
-        ).fetchone()[0]
+        in_person, paper_count, used_codes = get_round_counts(election_id, round_num)
 
         offices = db.execute(
-            "SELECT * FROM offices WHERE election_id = ? ORDER BY sort_order",
+            "SELECT * FROM offices WHERE election_id = ? ORDER BY sort_order, id",
             (election_id,)
         ).fetchall()
 
         offices_list = []
         for office in offices:
             candidates = db.execute(
-                "SELECT * FROM candidates WHERE office_id = ? ORDER BY surname_sort_key(name)",
+                "SELECT * FROM candidates WHERE office_id = ? ORDER BY surname_sort_key(name), id",
                 (office["id"],)
             ).fetchall()
 
@@ -5394,27 +5602,50 @@ def admin_results_pdf(election_id):
             offices_list.append({
                 "name": office["name"],
                 "candidates": cand_list,
+                "spoilt_count": get_office_spoilt_count(db, election_id, round_num, office["id"]),
             })
 
         postal_voter_count = (election["postal_voter_count"] or 0) if round_num == 1 else 0
 
         rounds_data.append({
             "round_number": round_num,
+            "participants": in_person + postal_voter_count,
+            "paper_ballot_count": paper_count,
             "used_codes": used_codes,
             "postal_voter_count": postal_voter_count,
             "offices": offices_list,
         })
 
-    buf = generate_results_pdf(
-        election_name=election["name"],
-        rounds_data=rounds_data,
-    )
-    return send_file(
-        buf,
-        mimetype="application/pdf",
-        as_attachment=True,
-        download_name=f"election_results_{election['name'].replace(' ', '_')}.pdf"
-    )
+    return rounds_data
+
+
+def _tally_export(election_id):
+    # One read snapshot across all offices and rounds. Never export codes,
+    # timestamps, member details, individual ballots or audit records.
+    db = get_db()
+    with db:
+        db.execute("BEGIN")
+        election = db.execute("SELECT * FROM elections WHERE id=?", (election_id,)).fetchone()
+        if not election:
+            abort(404)
+        if election["voting_open"] or election["display_phase"] < 3:
+            abort(409, "Close voting before exporting the tally.")
+        rounds = _result_rounds(db, election)
+        for row in rounds:
+            row["digital_ballot_count"] = row.pop("used_codes")
+        payload = {"format": "frca-tally-v1", "election": election["name"], "rounds": rounds}
+    export = (json.dumps(payload, sort_keys=True, ensure_ascii=False, indent=2) + "\n").encode()
+    return export, frca_native.tally_checksum(export)
+
+
+@app.get("/admin/election/<int:election_id>/tally.json")
+@admin_required
+def admin_tally_export(election_id):
+    export, checksum = _tally_export(election_id)
+    if request.args.get("checksum", checksum) != checksum:
+        abort(409, "The tally has changed. Refresh Minutes and archive before downloading.")
+    return send_file(io.BytesIO(export), mimetype="application/json", as_attachment=True,
+                     download_name=f"tally-{election_id}-{checksum[:12]}.json")
 
 
 @app.route("/admin/election/<int:election_id>/secretary-report-pdf")
@@ -5649,23 +5880,7 @@ def admin_council_proposal():
     except ImportError:
         html_content = f"<pre>{md_content}</pre>"
 
-    return f"""<!DOCTYPE html>
-<html><head>
-<meta charset="UTF-8">
-<title>Council Proposal</title>
-<style>
-    body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-           max-width: 800px; margin: 40px auto; padding: 0 20px; line-height: 1.6; color: #1A3353; }}
-    h1 {{ border-bottom: 2px solid #D4A843; padding-bottom: 8px; }}
-    h2 {{ color: #1A3353; margin-top: 24px; }}
-    em {{ color: #666; }}
-    hr {{ border: none; border-top: 1px solid #D4A843; margin: 24px 0; }}
-    a {{ color: #1A3353; }}
-    @media print {{ body {{ max-width: 100%; margin: 0; }} }}
-</style>
-</head><body>{html_content}
-<p style="margin-top: 24px;"><a href="/admin">&larr; Back to Admin Dashboard</a></p>
-</body></html>"""
+    return render_template("admin/proposal.html", content=html_content)
 
 
 # ---------------------------------------------------------------------------
@@ -5816,6 +6031,7 @@ with app.app_context():
     # Recorded in the database itself, so a database copied in from
     # elsewhere carries its own version (or none) into the next start.
     set_setting("app_version", __version__)
+    apply_desktop_skin(current_skins())
 
 if __name__ == "__main__":
     print("Do not run this file directly. Use start.bat (Windows) or run.sh (Linux/Mac).")

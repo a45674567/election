@@ -54,7 +54,11 @@ def initialise():
             if hasattr(response, "close"):
                 response.close()
 
-    return dispatch, app.DB_PATH
+    def sweep():
+        with app.app.app_context():
+            app.sweep_provisional_ballots()
+
+    return dispatch, app.DB_PATH, sweep
 
 
 def main():

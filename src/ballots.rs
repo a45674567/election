@@ -13,6 +13,13 @@ pub fn hash_code(code: &str) -> String {
     format!("{:x}", Sha256::digest(code.to_uppercase().as_bytes()))
 }
 
+/// Hash the exact exported bytes, including case and the trailing newline.
+/// This is a file comparison aid, not a signature or a ballot identifier.
+#[pyfunction]
+pub fn tally_checksum(export: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(export))
+}
+
 #[pyfunction]
 pub fn generate_codes(db: &Bound<'_, PyAny>, election: i64, count: usize) -> PyResult<Vec<String>> {
     let mut codes = Vec::new();

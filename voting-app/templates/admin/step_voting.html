@@ -1,18 +1,50 @@
 {% extends "admin/_step_base.html" %}
 {% block title %}Voting - {{ sidebar_state.election.name }}{% endblock %}
 {% block step_tag %}Round {{ sidebar_state.election.current_round }} - Voting{% endblock %}
-{% block step_heading %}Open the round, monitor ballots, close when ready{% endblock %}
+{% block step_heading %}{{ "Voting is open" if election.voting_open else ("Voting closed" if this_round_opened else "Ready to open voting") }}{% endblock %}
+{% block scripts %}
+{% if election.voting_open %}
+<script>
+// Replace only read-only figures. Leave focus, confirmations and navigation alone.
+async function refreshVoting() {
+    try {
+        const response = await fetch(location.href, {cache: "no-store"});
+        if (!response.ok || response.redirected) return;
+        const page = new DOMParser().parseFromString(await response.text(), "text/html");
+        if (!page.querySelector("[data-poll]")) { location.reload(); return; }
+        for (const id of ["turnout", "live-tally", "ballot-warning"]) {
+            const next = page.getElementById(id);
+            const current = document.getElementById(id);
+            if (current && next) current.replaceWith(next);
+        }
+    } finally { setTimeout(refreshVoting, 5000); }
+}
+setTimeout(refreshVoting, 5000);
+</script>
+{% endif %}
+{% endblock %}
 {% block step_content %}
 
+{% if this_round_opened %}
+<section class="turnout" id="turnout" {% if election.voting_open %}data-poll{% endif %}>
+    <strong>{{ total_ballots }}</strong> of {{ participants }} ballots received
+    {% if participants > 0 %}
+    <div class="ticks" aria-hidden="true">
+        <div style="width:{{ [100, total_ballots * 100 / participants]|min }}%"></div>
+    </div>
+    <p>{{ [participants - total_ballots, 0]|max }} outstanding</p>
+    {% endif %}
+</section>
+{% endif %}
 <div style="margin-bottom: 14px;">
     <form method="POST" action="{{ url_for('admin_toggle_voting', election_id=sidebar_state.election.id) }}" class="inline-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         {% if election.voting_open %}
-        <button type="submit" class="btn btn-danger" onclick="return confirm('Close voting for round {{ election.current_round }}?');">
+        <button type="submit" class="btn btn-primary" onclick="return confirm('Close voting for round {{ election.current_round }}?');">
             Close Round {{ election.current_round }}
         </button>
         {% else %}
-        <button type="submit" class="btn btn-success"
+        <button type="submit" class="btn btn-primary"
                 onclick="return confirm('Open/Reopen round {{ election.current_round }}?');">
             Open Round {{ election.current_round }}
         </button>
@@ -21,17 +53,8 @@
 </div>
 
 {% if this_round_opened %}
-<div style="display: flex; gap: 12px; flex-wrap: wrap; align-items: baseline; font-size: 14px; color: #555; margin-bottom: 14px;">
-    <span>Ballots received: <strong>{{ total_ballots }}</strong></span>
-    <span>&middot;</span>
-    <span>Brothers participating: <strong>{{ participants }}</strong></span>
-    {% if participants > 0 %}
-    <span>&middot;</span>
-    <span>Still to vote: <strong>{{ (participants - total_ballots) if (participants - total_ballots) > 0 else 0 }}</strong></span>
-    {% endif %}
-</div>
-
 {% set anomaly = participants > 0 and total_ballots > participants %}
+<div id="ballot-warning">
 {% if anomaly %}
 <div style="padding: 10px 14px; background: #FFEAE8; border-left: 4px solid #C0392B; color: #6B1A12; border-radius: 6px; margin-bottom: 14px; font-size: 14px;">
     <strong>&#9888; Ballot anomaly:</strong>
@@ -39,6 +62,7 @@
     Likely causes: the attendance register was miscounted, or a voter voted online and also handed in a paper ballot.
 </div>
 {% endif %}
+</div>
 
 <div class="btn-row" style="flex-wrap: wrap; margin-bottom: 14px;">
     <form method="POST" action="{{ url_for('admin_toggle_results', election_id=sidebar_state.election.id) }}" class="inline-form">
@@ -46,7 +70,7 @@
         {% if election.show_results %}
         <button type="submit" class="btn btn-outline btn-small">Hide Results on Projector</button>
         {% else %}
-        <button type="submit" class="btn btn-gold btn-small">Show Results on Projector</button>
+        <button type="submit" class="btn btn-outline btn-small">Show Results on Projector</button>
         {% endif %}
     </form>
     <a href="{{ url_for('display') }}" target="_blank" class="btn btn-outline btn-small">Open Display</a>
@@ -62,7 +86,7 @@
 {% endif %}{# this_round_opened #}
 
 {% if this_round_opened and results %}
-<div style="margin: 18px 0; padding: 16px 18px; background: white; border: 1px solid var(--grey); border-radius: 8px;">
+<div id="live-tally" style="margin: 18px 0; padding: 16px 18px; border: 1px solid var(--hairline); border-radius: var(--border-radius);">
     <h3 style="margin: 0 0 12px; font-size: 14px; color: var(--navy); text-transform: uppercase; letter-spacing: 0.5px;">
         Round {{ election.current_round }} tally
     </h3>

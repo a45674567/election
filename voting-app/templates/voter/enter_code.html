@@ -1,181 +1,35 @@
 {% extends "base.html" %}
-{% block title %}Vote — Office Bearer Election{% endblock %}
-
-{% block flash_messages %}{% if not election %}{{ super() }}{% endif %}{% endblock %}
-
+{% block title %}Vote · FRCA Election{% endblock %}
+{% block head %}
+{% if not election %}<meta http-equiv="refresh" content="8;url={{ url_for('voter_enter_code') }}">{% endif %}
+{% endblock %}
 {% block content %}
-<div class="header">
-    <h1>Office Bearer Election</h1>
+<main class="container">
     {% if election %}
-    <div class="subtitle">{{ election.name }} — Round {{ election.current_round }}</div>
-    {% endif %}
-</div>
-
-<div class="container">
-    {% if election %}
-    <form method="POST" action="{{ url_for('voter_validate_code') }}">
+    <p class="meta">{{ election.name }} · Round {{ election.current_round }}</p>
+    <h1>Voting code</h1>
+    <form method="post" action="{{ url_for('voter_validate_code') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-
-        <div class="form-group" style="margin-top: 24px;">
-            <label for="code">Enter your code or scan QR with your camera</label>
-
-            <div aria-live="polite" class="error-region">
-                {% with messages = get_flashed_messages(with_categories=true) %}
-                {% for category, message in messages %}
-                {% if category == 'error' %}
-                <p class="error-message">{{ message }}</p>
-                {% endif %}
-                {% endfor %}
-                {% endwith %}
-            </div>
-
-            <input type="text"
-                   id="code"
-                   name="code"
-                   value="{{ prefill_code or '' }}"
-                   class="code-input"
-                   maxlength="6"
-                   autocomplete="off"
-                   autocorrect="off"
-                   autocapitalize="characters"
-                   spellcheck="false"
-                   inputmode="text"
-                   pattern="[A-Za-z0-9]{6}"
-                   required>
-        </div>
-
+        <label for="code">Enter the six characters on your slip or scan its QR code with your camera.</label>
+        <input type="text" id="code" name="code" value="{{ prefill_code or '' }}"
+               class="code-input" maxlength="6" autocomplete="off" autocorrect="off"
+               autocapitalize="characters" spellcheck="false" pattern="[A-Za-z0-9]{6}" required>
         <button type="submit" class="btn btn-primary">Submit Code</button>
     </form>
-
-    <script>
-    (function() {
-        // Poll for state changes so the page transitions automatically
-        // when the chairman closes voting or advances the phase. Only
-        // reload when the form is no longer valid for the current
-        // state - avoids clobbering input the voter is typing.
-        function check() {
-            var xhr = new XMLHttpRequest();
-            xhr.open('GET', '/api/display-data', true);
-            xhr.onload = function() {
-                if (xhr.status !== 200) return;
-                try {
-                    var data = JSON.parse(xhr.responseText);
-                    var stillCodeForm = data.active
-                        && data.voting_open
-                        && data.display_phase === 3;
-                    if (!stillCodeForm) {
-                        location.reload();
-                    }
-                } catch (e) {}
-            };
-            xhr.send();
-        }
-        setInterval(check, 5000);
-    })();
-    </script>
-
+    <p class="meta">Need help? Ask a steward.</p>
     {% else %}
     {% if rules_phase %}
-    <div style="text-align: center; padding: 48px 0 24px 0;">
-        <svg aria-hidden="true" width="72" height="72" viewBox="0 0 24 24"
-             fill="none" stroke="var(--navy)" stroke-width="1.6"
-             stroke-linecap="round" stroke-linejoin="round"
-             style="margin-bottom: 20px;">
-            <path d="M5 12.55a11 11 0 0 1 14.08 0"/>
-            <path d="M1.42 9a16 16 0 0 1 21.16 0"/>
-            <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
-            <circle cx="12" cy="20" r="1" fill="var(--navy)"/>
-        </svg>
-        <h2 style="font-size: 28px; color: var(--navy); margin: 0 0 16px 0;">Opening in progress</h2>
-        <p style="font-size: 16px; color: #555; line-height: 1.5; max-width: 28em; margin: 0 auto;">
-            You will soon receive a ballot.
-        </p>
-    </div>
-    <div style="margin: 8px 0 24px 0; padding: 20px 22px;
-                background: #FFEAE8; border: 2px solid #C0392B;
-                border-radius: 10px; text-align: left;
-                color: #6B1A12; line-height: 1.45;">
-        <div style="display: flex; align-items: flex-start; gap: 12px;">
-            <svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24"
-                 fill="none" stroke="#C0392B" stroke-width="2.2"
-                 stroke-linecap="round" stroke-linejoin="round"
-                 style="flex-shrink: 0; margin-top: 2px;">
-                <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
-                <line x1="12" y1="9" x2="12" y2="13"/>
-                <line x1="12" y1="17" x2="12.01" y2="17"/>
-            </svg>
-            <div>
-                <strong style="display: block; font-size: 17px; color: #C0392B; margin-bottom: 4px;">
-                    Vote one way only
-                </strong>
-                <span style="font-size: 15px;">
-                    If you vote on your phone, <strong>do not</strong> also hand in the paper ballot.
-                </span>
-            </div>
-        </div>
-    </div>
+    <h1>Opening in progress</h1>
+    <p>You will soon receive a ballot.</p>
+    <h2>Vote one way only</h2>
+    <p>If you vote on your phone, do not hand in the paper ballot.</p>
     {% else %}
-    <div style="text-align: center; padding: 48px 0 24px 0;">
-        <svg aria-hidden="true" width="72" height="72" viewBox="0 0 24 24"
-             fill="none" stroke="var(--navy)" stroke-width="1.6"
-             stroke-linecap="round" stroke-linejoin="round"
-             style="margin-bottom: 20px;">
-            <path d="M5 12.55a11 11 0 0 1 14.08 0"/>
-            <path d="M1.42 9a16 16 0 0 1 21.16 0"/>
-            <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
-            <circle cx="12" cy="20" r="1" fill="var(--navy)"/>
-        </svg>
-        <h2 style="font-size: 28px; color: var(--navy); margin: 0 0 20px 0;">You are connected</h2>
-        <p style="font-size: 16px; color: #555; line-height: 1.5; max-width: 28em; margin: 0 auto;">
-            Please wait for the election to open, then scan your QR code
-            or enter your ballot code to vote.
-        </p>
-    </div>
-    <div style="margin: 8px 0 24px 0; padding: 18px 20px;
-                background: #FFF3D6; border: 2px solid var(--gold);
-                border-radius: 10px; text-align: left;
-                color: var(--navy); line-height: 1.45;">
-        <div style="display: flex; align-items: flex-start; gap: 12px;">
-            <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24"
-                 fill="none" stroke="var(--gold)" stroke-width="2"
-                 stroke-linecap="round" stroke-linejoin="round"
-                 style="flex-shrink: 0; margin-top: 2px;">
-                <path d="M9 11l3 3L22 4"/>
-                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
-            </svg>
-            <div>
-                <strong style="display: block; font-size: 17px; margin-bottom: 4px;">
-                    Sign the attendance register
-                </strong>
-                <span style="font-size: 15px; color: #555;">
-                    If you have not yet signed the attendance register, please do so now.
-                </span>
-            </div>
-        </div>
-    </div>
+    <h1>You are connected</h1>
+    <p>Please wait for the election to open, then scan the QR code or enter the code on your slip.</p>
+    <h2>Sign the attendance register</h2>
+    <p>Please sign if you haven’t already done so.</p>
     {% endif %}
-    <script>
-    (function() {
-        function check() {
-            var xhr = new XMLHttpRequest();
-            xhr.open('GET', '/api/display-data', true);
-            xhr.onload = function() {
-                if (xhr.status !== 200) { location.reload(); return; }
-                try {
-                    var data = JSON.parse(xhr.responseText);
-                    if (data.active && data.display_phase === 4) {
-                        window.location.href = '/';
-                        return;
-                    }
-                } catch (e) {}
-                location.reload();
-            };
-            xhr.onerror = function() { location.reload(); };
-            xhr.send();
-        }
-        setTimeout(check, 10000);
-    })();
-    </script>
+    <a class="btn btn-outline" href="{{ url_for('voter_enter_code') }}">Check for voting</a>
     {% endif %}
-</div>
+</main>
 {% endblock %}

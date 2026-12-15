@@ -50,17 +50,16 @@ hand in. The system counts paper and digital together.
 
 ### What if I make a mistake on the ballot before submitting?
 
-Just untick and re-tick. After you press Cast Your Vote, a check
-screen shows your selection one more time — tap "Change My Selection"
-to go back, or "Confirm" to cast. Once cast, your code is burned and
+Untick and re-tick before tapping **Review ballot**. During review, tap
+**Change selection** to go back or **Cast now** to submit. Otherwise the
+ballot counts at the time shown or when the round closes. Once recorded,
 the choice is final (Article 12).
 
 ### Can I see the result on my own phone?
 
-Yes. After voting, your phone automatically shows the live ballot
-progress (and, once the chairman moves to Final Results, the elected
-brothers). It mirrors what the projector shows the congregation. No
-extra navigation needed - it's the same URL you arrived at.
+Yes. Tap **View results** after voting to follow turnout. When the
+chairman moves to Final Results you can see the elected brothers.
+Use **Next voter** if you are sharing your phone.
 
 ### What about brothers without smartphones?
 

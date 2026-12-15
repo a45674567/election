@@ -13,7 +13,7 @@
          data-session-status="{{ sess.status }}">
 
         <div class="count-dashboard-header">
-            <span id="count-summary">N helpers joined - M done</span>
+            <span id="count-summary">Waiting for counts…</span>
         </div>
 
         <div id="count-banner" class="count-banner count-banner-grey">No data yet.</div>
@@ -77,7 +77,7 @@
             const cls = ["count-helper-col"];
             if (h.disregarded) cls.push("count-helper-disregarded");
             if (h.out_of_sync) cls.push("count-helper-flagged");
-            const flag = h.out_of_sync && !h.disregarded ? '<span class="count-flag-chip" title="out of sync">OOS</span>' : "";
+            const flag = h.out_of_sync && !h.disregarded ? '<span class="count-flag-chip" title="out of sync">Out of sync</span>' : "";
             const btn = h.disregarded
                 ? `<button class="count-helper-restore-btn" data-helper-id="${h.id}" title="Restore">&#8634;</button>`
                 : `<button class="count-helper-disregard-btn" data-helper-id="${h.id}" title="Disregard">&times;</button>`;
@@ -96,8 +96,8 @@
                 }).join("");
                 let consensusCell = "";
                 if (c.consensus.status === "ok") consensusCell = `<td class="count-cell-ok">&#10003; ${c.consensus.value}</td>`;
-                else if (c.consensus.status === "mismatch") consensusCell = `<td class="count-cell-mismatch">&#10007; Mismatch</td>`;
-                else consensusCell = `<td class="count-cell-pending">-</td>`;
+                else if (c.consensus.status === "mismatch") consensusCell = `<td class="count-cell-mismatch">Counts differ</td>`;
+                else consensusCell = `<td class="count-cell-pending">Pending</td>`;
                 html += `<tr><td>${escapeHtml(c.name)}</td>${cells}${consensusCell}</tr>`;
             }
         }

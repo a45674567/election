@@ -1,5 +1,6 @@
 {# Renders the wizard sidebar from `sidebar_state`. Included by _step_base.html. #}
 <aside class="wizard-sidebar">
+    <div class="wordmark"><span aria-hidden="true">✓</span> FRCA Election</div>
     <div class="wizard-sidebar-head">
         <div class="wizard-sidebar-ename">{{ sidebar_state.election.name }}</div>
         <div class="wizard-sidebar-meta">
@@ -28,7 +29,7 @@
     </span>
     {% else %}
     <a href="{{ item.url }}" class="wizard-sidebar-item {{ item.state }}"
-       {% if item.state == 'current' %}aria-current="step"{% endif %}>
+       {% if request.path == item.url %}aria-current="step"{% endif %}>
         <span class="ico" aria-hidden="true">{% if item.state == 'done' %}&#10003;{% else %}&#9679;{% endif %}</span>
         <span>{{ item.label }}</span>
     </a>

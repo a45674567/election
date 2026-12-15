@@ -248,7 +248,7 @@ class TestVoteSubmission:
         # Assert the security property too, so the test guards behaviour, not
         # just wording: a reused code must never be handed a ballot.
         assert b"already been registered" in resp.data
-        assert b"Cast Your Vote" not in resp.data
+        assert b"Review ballot" not in resp.data
 
 
 # ---------------------------------------------------------------------------
@@ -583,7 +583,7 @@ class TestSecondRound:
         # Assert the security property too, so the test guards behaviour, not
         # just wording: a reused code must never be handed a ballot.
         assert b"already been registered" in resp.data
-        assert b"Cast Your Vote" not in resp.data
+        assert b"Review ballot" not in resp.data
 
     def test_minutes_excludes_dropped_candidates_from_round_2(self, election_with_codes):
         """A candidate who was not carried forward must not appear in the
@@ -731,8 +731,8 @@ class TestRound2MaxSelections:
         )
 
         body = self._round2_ballot_html(admin_client)
-        assert b"(select 3)" in body, (
-            f"Round 2 ballot should say '(select 3)'. Excerpt: "
+        assert b"Choose up to 3" in body, (
+            f"Round 2 ballot should say 'Choose up to 3'. Excerpt: "
             f"{body[body.find(b'For Elder'):body.find(b'For Elder')+200]!r}"
         )
 
@@ -778,8 +778,8 @@ class TestRound2MaxSelections:
         )
 
         body = self._round2_ballot_html(admin_client)
-        assert b"(select 2)" in body, (
-            f"Round 2 ballot should say '(select 2)'. Excerpt: "
+        assert b"Choose up to 2" in body, (
+            f"Round 2 ballot should say 'Choose up to 2'. Excerpt: "
             f"{body[body.find(b'For Elder'):body.find(b'For Elder')+200]!r}"
         )
 

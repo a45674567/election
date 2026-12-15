@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Appearance · FRCA Election{% endblock %}
+{% block content %}
+<header class="admin-header">
+    <h1>Appearance</h1>
+    <a href="{{ url_for('admin_dashboard') }}">All elections</a>
+</header>
+<main class="container-wide">
+    <p>Choose a skin for each interface. For a custom skin, choose a layout and a dark colour for actions and highlights. A colour must be dark enough for white text. Changes apply when the page is next opened or refreshed.</p>
+    <div class="samples">
+        <div class="sample paper">A · Modern ballot paper<span>Warm white · Serif titles · Navy</span></div>
+        <div class="sample civic">B · Contemporary civic<span>White · Sans serif · Cobalt</span></div>
+    </div>
+    <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% for key, (name, default) in interfaces.items() %}
+        {% set row = settings[key] %}
+        <fieldset class="skin-row">
+            <legend>{{ name }}</legend>
+            <label>Skin
+                <select name="{{ key }}_skin">
+                {% for value, label in skins.items() %}
+                    <option value="{{ value }}" {% if row.skin == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+                    <option value="custom" {% if row.skin == 'custom' %}selected{% endif %}>Custom</option>
+                </select>
+            </label>
+            <label>Custom layout
+                <select name="{{ key }}_layout">
+                {% for value, label in skins.items() %}
+                    <option value="{{ value }}" {% if row.layout == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+                </select>
+            </label>
+            <label>Custom colour
+                <input type="color" name="{{ key }}_color" value="{{ row.color }}">
+            </label>
+            <small>Recommended: {{ skins[default] }}</small>
+        </fieldset>
+        {% endfor %}
+        <div class="btn-row">
+            <button class="btn btn-primary" name="action" value="save">Save appearance</button>
+            <button class="btn btn-outline" name="action" value="reset">Restore recommended mix</button>
+        </div>
+    </form>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script>
+for (const row of document.querySelectorAll(".skin-row")) {
+    const [skin, layout, colour] = row.querySelectorAll("select,input");
+    function sync() {
+        layout.disabled = colour.disabled = skin.value !== "custom";
+    }
+    skin.addEventListener("change", sync);
+    sync();
+}
+</script>
+{% endblock %}

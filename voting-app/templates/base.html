@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-surface="{{ surface }}" data-layout="{{ skin.layout }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -8,8 +8,13 @@
     <title>{% block title %}Office Bearer Election{% endblock %}</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
     {% block head %}{% endblock %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/appearance.css') }}">
+    <style>:root { --action: {{ skin.color }}; --highlight: {{ skin.highlight }}; }</style>
 </head>
 <body class="{% block body_class %}{% endblock %}">
+    {% if surface != 'projector' and not sidebar_state %}
+    <div class="wordmark"><span aria-hidden="true">✓</span> FRCA Election</div>
+    {% endif %}
     {% block flash_messages %}
     {% with messages = get_flashed_messages(with_categories=true) %}
         {% if messages %}
@@ -24,6 +29,6 @@
 
     {% block content %}{% endblock %}
 
-    {% block scripts %}{% endblock %}
+    {% if surface not in ('voter', 'counter') %}{% block scripts %}{% endblock %}{% endif %}
 </body>
 </html>

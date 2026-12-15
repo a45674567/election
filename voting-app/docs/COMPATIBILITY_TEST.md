@@ -43,15 +43,19 @@ Run through this checklist for every device:
 - [ ] Can tap each checkbox accurately on the first try
 - [ ] Checkbox tap area is large enough (name + surrounding area)
 - [ ] Can see which checkboxes are selected (clear visual change)
-- [ ] "Select up to X" instruction is visible
-- [ ] Can tap the "Cast Your Vote" button without difficulty
+- [ ] "Choose up to X" instruction is visible
+- [ ] Can tap the "Review ballot" button without difficulty
 - [ ] Selecting too many candidates shows a server error and returns to ballot
+
+- [ ] Change selection preserves the original check marks
+- [ ] Cast now records the ballot once
+- [ ] Waiting until the displayed deadline produces the receipt with JavaScript off
 
 ### Confirmation Page
 
-- [ ] Sees "Vote Recorded" confirmation
-- [ ] "Next Voter" button is visible and tappable
-- [ ] Page redirects to code entry after a few seconds
+- [ ] Sees "Vote recorded" confirmation
+- [ ] "Next voter" button is visible and tappable
+- [ ] Next voter clears this ballot and returns to code entry while voting is open
 - [ ] Back button does not allow re-voting
 
 ### General

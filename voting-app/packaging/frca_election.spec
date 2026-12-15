@@ -1,4 +1,5 @@
 # Bundle the Rust desktop module with the Flask pages and report dependencies.
+import runpy
 import sys
 import os
 
@@ -38,7 +39,7 @@ if sys.platform == "darwin":
         coll,
         name="FRCA Election.app",
         bundle_identifier="com.github.a45674567.frca-election",
-        version="1.5.0",
+        version=runpy.run_path(os.path.join(APP_DIR, "version.py"))["__version__"],
         info_plist={"NSHighResolutionCapable": True,
                     "NSLocalNetworkUsageDescription": "Serve voting pages to phones on the election network."},
     )
